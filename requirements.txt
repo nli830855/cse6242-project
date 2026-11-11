@@ -1,5 +1,5 @@
-streamlit
-pandas
-numpy
-pyarrow
-pydeck
+streamlit==1.65.0
+pandas==2.3.3
+numpy==2.2.6
+pyarrow==25.0.1
+pydeck==0.9.3
