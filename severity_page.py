@@ -1,6 +1,6 @@
-"""Severity page (Grant). Called from app.py with the filters.
+"""Severity page (Grant). Called from app.py with the already-filtered `view`.
 
-Scores built in severity.py; this file only draws the page.
+Scoring lives in severity.py; this file only draws the page.
 """
 import pandas as pd
 import pydeck as pdk
@@ -39,12 +39,13 @@ def render(view: pd.DataFrame) -> None:
     if "nibrs_group" not in view.columns:
         st.info("`nibrs_group` isn't in the data yet, so every incident uses a group weight of 1.")
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Total severity", f"{sev['severity'].sum():,.0f}")
-    c2.metric("Avg severity (0-10)", f"{sev['severity'].mean():.2f}")
-    c3.metric("Flags in use", ", ".join(FLAGS[f][0] for f in flags) if flags else "none")
+    c1, c2 = st.columns(2)
+    c1.metric("Avg severity (0-10)", f"{sev['severity'].mean():.2f}")
+    c2.metric("Flags in use", ", ".join(FLAGS[f][0] for f in flags) if flags else "none")
 
-    mode = st.radio("Time", ["Whole period", "Month by month"], horizontal=True)
+    t1, t2 = st.columns(2)
+    hex_radius = t1.slider("Hexagon radius (m)", 100, 1500, 400, step=50)
+    mode = t2.radio("Time", ["Whole period", "Month by month"], horizontal=True)
     if mode == "Month by month":
         months = sorted(month.unique())
         pick = st.select_slider("Month", options=months, value=months[-1])
@@ -56,30 +57,46 @@ def render(view: pd.DataFrame) -> None:
         st.info("No incidents in this month.")
         return
 
+    cells = severity_grid(shown)
+    cells["avg_severity"] = cells["severity"] / cells["count"]
     layer = pdk.Layer(
-        "HeatmapLayer",
-        severity_grid(shown),
+        "HexagonLayer",
+        cells,
         get_position=["lon", "lat"],
-        get_weight="severity",
-        radius_pixels=35,
+        get_elevation_weight="count",       # height = number of incidents
+        elevation_aggregation="SUM",
+        get_color_weight="avg_severity",    # color = average severity
+        color_aggregation="MEAN",
+        color_domain=[0, 10],               # fixed scale, so months are comparable
         color_range=RAMP,
-        opacity=0.8,
+        radius=hex_radius,
+        elevation_scale=4 if hex_radius < 500 else 8,
+        elevation_range=[0, 1000],
+        extruded=True,
+        pickable=True,
+        coverage=0.9,
+        opacity=0.7,
     )
     st.pydeck_chart(
-        pdk.Deck(layers=[layer], initial_view_state=pdk.ViewState(**DALLAS, zoom=10)),
+        pdk.Deck(
+            layers=[layer],
+            initial_view_state=pdk.ViewState(**DALLAS, zoom=10, pitch=45),
+            tooltip={"text": "{elevationValue} incidents\nAvg severity {colorValue}"},
+        ),
         height=620,
     )
     st.markdown(
-        "<small>Brighter red = more total severity (sum of per-incident scores).</small>",
+        "<small>Height = number of incidents in the hexagon. "
+        "Color = average severity on a fixed 0-10 scale.</small>",
         unsafe_allow_html=True,
     )
 
     st.subheader("Monthly severity")
-    monthly = sev.groupby(month)["severity"].agg(["sum", "mean"])
-    monthly.columns = ["Total severity", "Avg per incident"]
+    monthly = sev.groupby(month)["severity"].agg(["size", "mean"])
+    monthly.columns = ["Incidents", "Avg severity"]
     left, right = st.columns(2)
-    left.line_chart(monthly["Total severity"], height=260)
-    right.line_chart(monthly["Avg per incident"], height=260)
+    left.line_chart(monthly["Avg severity"], height=260)
+    right.line_chart(monthly["Incidents"], height=260)
 
     if flags:
         st.subheader("Flag rates")
