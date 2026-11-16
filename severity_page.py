@@ -105,8 +105,7 @@ def render(view: pd.DataFrame) -> None:
     min_count = t2.slider("Min incidents per hexagon", 1, 50, 5)
     mode = t3.radio("Time", ["Whole period", "Month by month"], horizontal=True)
 
-    # Color scale runs from the lowest to highest score in the filtered data,
-    # and stays fixed across months so frames are comparable.
+    # Color scale runs from the lowest to highest score in the filtered data
     lo, hi = float(sev["severity"].min()), float(sev["severity"].max())
 
     def bins_for(df: pd.DataFrame) -> pd.DataFrame:
@@ -156,6 +155,7 @@ def render(view: pd.DataFrame) -> None:
 
     monthly = sev.groupby(month)["severity"].agg(["size", "mean"])
     monthly.columns = ["Incidents", "Avg severity"]
+    monthly.index = pd.to_datetime(monthly.index)
     left, right = st.columns(2)
     with left:
         st.subheader("Avg severity by month")
