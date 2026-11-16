@@ -34,6 +34,13 @@ def _lookup(col: pd.Series, rule) -> np.ndarray:
     return table[col.cat.codes.to_numpy()]
 
 
+def _flag(col: pd.Series, zero_values: set[str]):
+    """0/1 per row. True/False indicator columns: True = 1, False or <NA> (unknown) = 0."""
+    if pd.api.types.is_bool_dtype(col):
+        return col.fillna(False).to_numpy(dtype="float32")
+    return _lookup(col, _flag_rule(zero_values))
+
+
 def _flag_rule(zero_values: set[str]):
     """1 if the cell has a value, 0 if it's blank or listed in zero_values."""
     zeros = BLANK_VALUES | {v.upper() for v in zero_values}
@@ -53,7 +60,7 @@ def active_flags(df: pd.DataFrame) -> list[str]:
 
 def add_severity(df: pd.DataFrame) -> pd.DataFrame:
     flags = {
-        name: _lookup(df[col], _flag_rule(zeros))
+        name: _flag(df[col], zeros)
         for name, (col, zeros) in FLAGS.items()
         if col in df.columns
     }
