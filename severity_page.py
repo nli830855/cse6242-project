@@ -101,7 +101,8 @@ def monthly_chart(series: pd.Series, y_title: str, value_format: str) -> alt.Cha
         .mark_line(point=True)
         .encode(
             x=alt.X("label:N", sort=None, title=None,
-                    axis=alt.Axis(labelExpr=show_quarters, labelAngle=-45, grid=False)),
+                axis=alt.Axis(labelExpr=show_quarters, labelAngle=-45, grid=False,
+                    labelOverlap=False)),
             y=alt.Y("value:Q", title=y_title),
             tooltip=[alt.Tooltip("label:N", title="Month"),
                      alt.Tooltip("value:Q", title=y_title, format=value_format)],
