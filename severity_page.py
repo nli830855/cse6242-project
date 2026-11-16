@@ -1,8 +1,8 @@
 """Severity page (Grant). Called from app.py with the already-filtered `view`.
 
-Scoring lives in severity.py; this file only draws the page.
-
 """
+import time
+
 import numpy as np
 import pandas as pd
 import pydeck as pdk
@@ -12,8 +12,7 @@ from severity import FLAGS, active_flags, add_severity
 
 DALLAS = dict(latitude=32.80, longitude=-96.78)
 # low -> high severity (same ramp as app.py)
-RAMP = [[255, 255, 178], [254, 217, 118], [254, 178, 76], [253, 141, 60], [240, 59, 32], [189, 0, 38]]
-MAX_SEVERITY = 10
+RAMP = np.array([[255, 255, 178], [254, 217, 118], [254, 178, 76], [253, 141, 60], [240, 59, 32], [189, 0, 38]])
 MAX_HEIGHT_M = 3000  # tallest hexagon
 
 # Flat-earth projection around Dallas; accurate enough at city scale
@@ -59,6 +58,35 @@ def hex_bins(df: pd.DataFrame, radius_m: float) -> pd.DataFrame:
     return bins
 
 
+def build_deck(hexes: pd.DataFrame, lo: float, hi: float, max_count: int) -> pdk.Deck:
+    """Color = average severity, stretched over [lo, hi]. Height = count / max_count."""
+    if hi > lo:
+        t = ((hexes["avg_severity"] - lo) / (hi - lo)).clip(0, 1).to_numpy()
+    else:
+        t = np.full(len(hexes), 0.5)
+    stops = np.linspace(0, 1, len(RAMP))
+    rgb = np.column_stack([np.interp(t, stops, RAMP[:, c]) for c in range(3)]).round().astype(int)
+    hexes = hexes.assign(
+        color=[list(c) + [200] for c in rgb.tolist()],
+        elevation=hexes["count"] / max_count * MAX_HEIGHT_M,
+        avg_label=hexes["avg_severity"].round(2),
+    )
+    layer = pdk.Layer(
+        "PolygonLayer",
+        hexes[["polygon", "color", "elevation", "count", "avg_label"]],
+        get_polygon="polygon",
+        get_fill_color="color",
+        get_elevation="elevation",
+        extruded=True,
+        pickable=True,
+    )
+    return pdk.Deck(
+        layers=[layer],
+        initial_view_state=pdk.ViewState(**DALLAS, zoom=10, pitch=45),
+        tooltip={"text": "{count} incidents\nAvg severity {avg_label}"},
+    )
+
+
 def render(view: pd.DataFrame) -> None:
     st.subheader("Crime severity")
     sev = add_severity(view)
@@ -76,55 +104,65 @@ def render(view: pd.DataFrame) -> None:
     hex_radius = t1.slider("Hexagon radius (m)", 100, 1500, 400, step=50)
     min_count = t2.slider("Min incidents per hexagon", 1, 50, 5)
     mode = t3.radio("Time", ["Whole period", "Month by month"], horizontal=True)
-    if mode == "Month by month":
-        months = sorted(month.unique())
-        pick = st.select_slider("Month", options=months, value=months[-1])
-        shown = sev[month == pick]
+
+    # Color scale runs from the lowest to highest score in the filtered data,
+    # and stays fixed across months so frames are comparable.
+    lo, hi = float(sev["severity"].min()), float(sev["severity"].max())
+
+    def bins_for(df: pd.DataFrame) -> pd.DataFrame:
+        if df.empty:
+            return pd.DataFrame()
+        b = hex_bins(df, hex_radius)
+        return b[b["count"] >= min_count]
+
+    if mode == "Whole period":
+        hexes = bins_for(sev)
+        if hexes.empty:
+            st.info("No hexagons match. Try a lower minimum or a larger radius.")
+        else:
+            st.pydeck_chart(build_deck(hexes, lo, hi, hexes["count"].max()), height=620)
     else:
-        shown = sev
+        months = sorted(month.unique())
+        frames = {m: bins_for(sev[month == m]) for m in months}
+        # one height scale for every month, so taller really means more incidents
+        max_count = max((f["count"].max() for f in frames.values() if not f.empty), default=1)
 
-    hexes = hex_bins(shown, hex_radius) if not shown.empty else pd.DataFrame()
-    if not hexes.empty:
-        hexes = hexes[hexes["count"] >= min_count]
-    if hexes.empty:
-        st.info("No hexagons match. Try a lower minimum or a larger radius.")
-        return
+        p1, p2 = st.columns([1, 3])
+        play = p1.button("▶ Play")
+        speed = p2.select_slider("Seconds per month", [0.25, 0.5, 1.0, 2.0], value=0.5)
+        pick = st.select_slider("Month", options=months, value=months[-1])
+        frame = st.empty()
 
-    # fixed 0-10 color scale, so months are comparable
-    idx = np.clip(np.round(hexes["avg_severity"] / MAX_SEVERITY * (len(RAMP) - 1)), 0, len(RAMP) - 1)
-    hexes["color"] = [RAMP[int(i)] + [200] for i in idx]
-    hexes["elevation"] = hexes["count"] / hexes["count"].max() * MAX_HEIGHT_M
-    hexes["avg_label"] = hexes["avg_severity"].round(2)
+        def show(m: str) -> None:
+            with frame.container():
+                st.markdown(f"#### {pd.Period(m).strftime('%B %Y')}")
+                if frames[m].empty:
+                    st.info("No hexagons match this month.")
+                else:
+                    st.pydeck_chart(build_deck(frames[m], lo, hi, max_count), height=620)
 
-    layer = pdk.Layer(
-        "PolygonLayer",
-        hexes[["polygon", "color", "elevation", "count", "avg_label"]],
-        get_polygon="polygon",
-        get_fill_color="color",
-        get_elevation="elevation",
-        extruded=True,
-        pickable=True,
-    )
-    st.pydeck_chart(
-        pdk.Deck(
-            layers=[layer],
-            initial_view_state=pdk.ViewState(**DALLAS, zoom=10, pitch=45),
-            tooltip={"text": "{count} incidents\nAvg severity {avg_label}"},
-        ),
-        height=620,
-    )
+        if play:
+            for m in months:
+                show(m)
+                time.sleep(speed)
+        else:
+            show(pick)
+
     st.markdown(
         "<small>Height = number of incidents in the hexagon. "
-        "Color = average severity on a fixed 0-10 scale.</small>",
+        f"Color = average severity, yellow = {lo:.2f} to dark red = {hi:.2f}.</small>",
         unsafe_allow_html=True,
     )
 
-    st.subheader("Monthly severity")
     monthly = sev.groupby(month)["severity"].agg(["size", "mean"])
     monthly.columns = ["Incidents", "Avg severity"]
     left, right = st.columns(2)
-    left.line_chart(monthly["Avg severity"], height=260)
-    right.line_chart(monthly["Incidents"], height=260)
+    with left:
+        st.subheader("Avg severity by month")
+        st.line_chart(monthly["Avg severity"], x_label="Month", y_label="Avg severity (0-10)", height=260)
+    with right:
+        st.subheader("Incidents by month")
+        st.line_chart(monthly["Incidents"], x_label="Month", y_label="Incidents", height=260)
 
     if flags:
         st.subheader("Flag rates")
