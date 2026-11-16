@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pydeck as pdk
 import streamlit as st
+import altair as alt
 
 from severity import FLAGS, active_flags, add_severity
 
@@ -86,6 +87,28 @@ def build_deck(hexes: pd.DataFrame, lo: float, hi: float, max_count: int) -> pdk
         tooltip={"text": "{count} incidents\nAvg severity {avg_label}"},
     )
 
+def monthly_chart(series: pd.Series, y_title: str, value_format: str) -> alt.Chart:
+    """Excel-style line chart: category axis, labels on Jan/Apr/Jul/Oct only."""
+    data = pd.DataFrame({
+        "label": pd.to_datetime(series.index).strftime("%b %Y"),
+        "value": series.to_numpy(),
+    })
+    show_quarters = (
+        "indexof(['Jan','Apr','Jul','Oct'], slice(datum.label, 0, 3)) >= 0 ? datum.label : ''"
+    )
+    return (
+        alt.Chart(data)
+        .mark_line(point=True)
+        .encode(
+            x=alt.X("label:N", sort=None, title=None,
+                    axis=alt.Axis(labelExpr=show_quarters, labelAngle=-45, grid=False)),
+            y=alt.Y("value:Q", title=y_title),
+            tooltip=[alt.Tooltip("label:N", title="Month"),
+                     alt.Tooltip("value:Q", title=y_title, format=value_format)],
+        )
+        .properties(height=260)
+    )
+
 
 def render(view: pd.DataFrame) -> None:
     st.subheader("Crime severity")
@@ -155,14 +178,13 @@ def render(view: pd.DataFrame) -> None:
 
     monthly = sev.groupby(month)["severity"].agg(["size", "mean"])
     monthly.columns = ["Incidents", "Avg severity"]
-    monthly.index = pd.to_datetime(monthly.index)
     left, right = st.columns(2)
     with left:
         st.subheader("Avg severity by month")
-        st.line_chart(monthly["Avg severity"], x_label="Month", y_label="Avg severity (0-10)", height=260)
+        st.altair_chart(monthly_chart(monthly["Avg severity"], "Avg severity (0-10)", ".2f"), use_container_width=True)
     with right:
         st.subheader("Incidents by month")
-        st.line_chart(monthly["Incidents"], x_label="Month", y_label="Incidents", height=260)
+        st.altair_chart(monthly_chart(monthly["Incidents"], "Incidents", ",d"), use_container_width=True)
 
     if flags:
         st.subheader("Flag rates")
