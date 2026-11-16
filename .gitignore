@@ -1,5 +1,7 @@
 data/*.csv
+data/*.parquet
 .idea/
 __pycache__/
 .venv/
 venv/
+cluster_figs/
