@@ -195,7 +195,8 @@ def render(view: pd.DataFrame) -> None:
         })
         base = alt.Chart(rates).encode(
             y=alt.Y("flag:N", sort="-x", title=None),
-            x=alt.X("pct:Q", title="% of incidents", axis=alt.Axis(format="%")),
+            x=alt.X("pct:Q", title="% of incidents",
+                    axis=alt.Axis(format="%", tickMinStep=0.01)),
         )
         bars = base.mark_bar()
         labels = base.mark_text(align="left", dx=4).encode(text=alt.Text("pct:Q", format=".2%"))
