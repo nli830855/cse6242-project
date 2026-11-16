@@ -189,8 +189,14 @@ def render(view: pd.DataFrame) -> None:
 
     if flags:
         st.subheader("Flag rates")
-        st.bar_chart(
-            sev[flags].mean().mul(100).rename(lambda f: FLAGS[f][0]).rename("% of incidents"),
-            horizontal=True,
-            height=200,
+        rates = pd.DataFrame({
+            "flag": [FLAGS[f][0] for f in flags],
+            "pct": sev[flags].mean().mul(100).to_numpy(),
+        })
+        base = alt.Chart(rates).encode(
+            y=alt.Y("flag:N", sort="-x", title=None),
+            x=alt.X("pct:Q", title="% of incidents"),
         )
+        bars = base.mark_bar()
+        labels = base.mark_text(align="left", dx=4).encode(text=alt.Text("pct:Q", format=".1f"))
+        st.altair_chart((bars + labels).properties(height=200), use_container_width=True)
