@@ -5,7 +5,7 @@ from pyproj import Transformer
 from shapely.geometry import MultiPoint
 
 def calculate_centroids(clusters, quarter):
-    out = clusters.groupby("label").agg(
+    out = clusters.groupby("label2").agg(
         n=("x", "size"), cx=("x", "mean"), cy=("y", "mean")
     ).reset_index()
     out["quarter"] = quarter
@@ -13,13 +13,13 @@ def calculate_centroids(clusters, quarter):
 
 def calculate_boundaries(clusters, quarter):
     rows = []
-    for label, group in clusters.groupby("label"):
+    for label, group in clusters.groupby("label2"):
         pts = MultiPoint(group[["x", "y"]].drop_duplicates().to_numpy())
         hull = pts.convex_hull
         rows.append((quarter, label, hull))
-    return pd.DataFrame(rows, columns=["quarter", "label", "hull"])
+    return pd.DataFrame(rows, columns=["quarter", "label2", "hull"])
 
-def cluster_quarters(df, eps=1700, ms_ref=200, n_ref=None, plot=False):
+def cluster_quarters(df, eps=1700, ms_ref=220, n_ref=None, plot=False):
     c_frames = []
     b_frames = []
 
@@ -33,8 +33,11 @@ def cluster_quarters(df, eps=1700, ms_ref=200, n_ref=None, plot=False):
         labelled_pts = sample.assign(label=labels)
 
         noise = labelled_pts[labelled_pts.label == -1]
-        clusters = labelled_pts[labelled_pts.label != -1]
- 
+        clusters = labelled_pts[labelled_pts.label != -1].copy()
+
+        # Second round to merge clusters that are close together
+        clusters["label2"] = DBSCAN(eps=eps*1.3, min_samples=1).fit_predict(clusters[["x", "y"]])
+
         # Simple visualization of clusters for each quarter for tuning hyperparameters
         if plot:
             fig, ax = plt.subplots(figsize=(8, 8))
@@ -53,8 +56,10 @@ def cluster_quarters(df, eps=1700, ms_ref=200, n_ref=None, plot=False):
 
     centroids = pd.concat(c_frames, ignore_index=True)
     boundaries = pd.concat(b_frames, ignore_index=True)
+    print(centroids.head())
+    print(boundaries.head())
 
-    cb = pd.merge(centroids, boundaries, on=["quarter", "label"], how="left")
+    cb = pd.merge(centroids, boundaries, on=["quarter", "label2"], how="left")
 
     return cb
 
@@ -73,12 +78,11 @@ def plot_clusters(cb):
         ax.scatter(group.cx, group.cy, s=group.n/10, label=f"{quarter} (n={len(group)})")
         for _, row in group.iterrows():
             x, y = row.hull.exterior.xy
-            ax.plot(x, y, label=f"{quarter} (label={row.label})")
+            ax.plot(x, y, label=f"{quarter} (label={row.label2})")
         ax.set_xlim(XLIM)
         ax.set_ylim(YLIM)
         ax.set_aspect("equal", adjustable="box")
-        ax.set_title(f"DBSCAN Clustering Centroids and Boundaries {quarter}")
-        ax.legend()
+        ax.set_title(f"DBSCAN Clusters {quarter}")
         plt.savefig(f"cluster_figs/centroids_boundaries_{quarter}.png", bbox_inches="tight", dpi=300)
         plt.close()
 
@@ -100,6 +104,5 @@ counts = df["quarter"].value_counts().sort_index()
 n_ref = counts.median()
 
 cb = cluster_quarters(df, n_ref=n_ref)
-print(cb.head())
 
 plot_clusters(cb)
