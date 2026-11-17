@@ -9,7 +9,7 @@ import pydeck as pdk
 import streamlit as st
 import altair as alt
 
-from severity import FLAGS, active_flags, add_severity
+from severity import FLAGS, FLAG_NAMES, add_severity
 
 DALLAS = dict(latitude=32.80, longitude=-96.78)
 # low -> high severity (same ramp as app.py)
@@ -87,6 +87,7 @@ def build_deck(hexes: pd.DataFrame, lo: float, hi: float, max_count: int) -> pdk
         tooltip={"text": "{count} incidents\nAvg severity {avg_label}"},
     )
 
+
 def monthly_chart(series: pd.Series, y_title: str, value_format: str) -> alt.Chart:
     """Excel-style line chart: category axis, labels on Jan/Apr/Jul/Oct only."""
     data = pd.DataFrame({
@@ -114,11 +115,8 @@ def monthly_chart(series: pd.Series, y_title: str, value_format: str) -> alt.Cha
 def render(view: pd.DataFrame) -> None:
     st.subheader("Crime severity")
     sev = add_severity(view)
-    flags = active_flags(view)
+    flags = FLAG_NAMES
     month = sev["date"].dt.strftime("%Y-%m")
-
-    if "nibrs_group" not in view.columns:
-        st.info("`nibrs_group` isn't in the data yet, so every incident uses a group weight of 1.")
 
     c1, c2 = st.columns(2)
     c1.metric("Avg severity (0-10)", f"{sev['severity'].mean():.2f}")
