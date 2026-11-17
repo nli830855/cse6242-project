@@ -1,11 +1,16 @@
 
-# proximity_page.py
+"""Proximity Analysis page.
 
-import streamlit as st
+Called from app.py with the full incidents dataframe.
+Users click the Dallas map to select a search location.
+"""
+
+import folium
 import pandas as pd
-import pydeck as pdk
+import streamlit as st
+import altair as alt
 
-from datetime import timedelta
+from streamlit_folium import st_folium
 
 from proximity import (
     search_nearby,
@@ -14,165 +19,120 @@ from proximity import (
 )
 
 
-# ---------------------------------------------------------------------
-# Helper functions
-# ---------------------------------------------------------------------
+# Match the Dallas center used by severity_page.py
+DALLAS = dict(latitude=32.80, longitude=-96.78)
+DEFAULT_RADIUS = 1.0
 
-def get_filter_options(df, column):
-    """Get available filter options from a DataFrame column."""
 
+def get_filter_options(df: pd.DataFrame, column: str) -> list:
+    """Return sorted, non-null filter options."""
     if column not in df.columns:
         return []
 
     return sorted(
-        df[column]
-        .dropna()
-        .astype(str)
-        .unique()
-        .tolist()
+        df[column].dropna().astype(str).unique().tolist()
     )
 
 
-def format_distance(distance):
-    """Format distance for display."""
-
-    if distance is None:
-        return "N/A"
-
-    return f"{distance:.2f} mi"
-
-
-# ---------------------------------------------------------------------
-# Map
-# ---------------------------------------------------------------------
-
-def display_proximity_map(
-    results,
-    search_lat,
-    search_lon,
-    radius,
+def build_map(
+    search_lat=None,
+    search_lon=None,
+    radius=DEFAULT_RADIUS,
+    results=None,
 ):
-    """Display search location, radius, and nearby incidents."""
+    """Build the clickable Dallas map with search radius and incident markers."""
 
-    layers = []
-
-    # Search radius circle
-    radius_data = pd.DataFrame({
-        "lat": [search_lat],
-        "lon": [search_lon],
-    })
-
-    radius_layer = pdk.Layer(
-        "ScatterplotLayer",
-        data=radius_data,
-        get_position="[lon, lat]",
-        get_radius=radius * 1609.344,
-        radius_units="meters",
-        get_fill_color=[40, 120, 255, 35],
-        get_line_color=[40, 120, 255, 220],
-        line_width_min_pixels=2,
-        stroked=True,
-        filled=True,
-        pickable=False,
+    m = folium.Map(
+        location=[DALLAS["latitude"], DALLAS["longitude"]],
+        zoom_start=10,
+        tiles="CartoDB positron",
+        control_scale=True,
     )
 
-    layers.append(radius_layer)
+    # Selected search location and radius
+    if search_lat is not None and search_lon is not None:
 
-    # Search center marker
-    center_layer = pdk.Layer(
-        "ScatterplotLayer",
-        data=radius_data,
-        get_position="[lon, lat]",
-        get_radius=65,
-        radius_units="meters",
-        get_fill_color=[0, 90, 255, 255],
-        get_line_color=[255, 255, 255, 255],
-        line_width_min_pixels=2,
-        pickable=True,
+        folium.Circle(
+            location=[search_lat, search_lon],
+            radius=radius * 1609.344,
+            color="#2563eb",
+            weight=2,
+            fill=True,
+            fill_color="#3b82f6",
+            fill_opacity=0.15,
+            tooltip=f"Search radius: {radius:.2f} miles",
+        ).add_to(m)
+
+        folium.Marker(
+            location=[search_lat, search_lon],
+            tooltip="Selected search location",
+            popup="Search center",
+            icon=folium.Icon(
+                color="blue",
+                icon="crosshairs",
+                prefix="fa",
+            ),
+        ).add_to(m)
+
+    # Matching incident markers
+    if results is not None and not results.empty:
+
+        # Limit displayed markers to keep the map responsive.
+        map_results = results.head(2000)
+
+        for _, incident in map_results.iterrows():
+
+            popup_parts = []
+
+            if "incident_type" in incident:
+                popup_parts.append(
+                    f"Incident: {incident['incident_type']}"
+                )
+
+            if "date" in incident:
+                popup_parts.append(
+                    f"Date: {incident['date']}"
+                )
+
+            if "distance_miles" in incident:
+                popup_parts.append(
+                    f"Distance: {incident['distance_miles']:.2f} miles"
+                )
+
+            if "address" in incident:
+                popup_parts.append(
+                    f"Address: {incident['address']}"
+                )
+
+            folium.CircleMarker(
+                location=[incident["lat"], incident["lon"]],
+                radius=4,
+                color="#dc2626",
+                fill=True,
+                fill_color="#ef4444",
+                fill_opacity=0.8,
+                tooltip=" | ".join(popup_parts),
+            ).add_to(m)
+
+    return m
+
+
+def render(df: pd.DataFrame) -> None:
+
+    st.subheader("Crime proximity analysis")
+
+    st.caption(
+        "Click anywhere on the Dallas map to select a search location. "
+        "Then choose your radius, date range, and time range."
     )
 
-    layers.append(center_layer)
+    # ---------------------------------------------------------
+    # Prepare data
+    # ---------------------------------------------------------
 
-    # Nearby incidents
-    if not results.empty:
+    df = df.copy()
 
-        incident_layer = pdk.Layer(
-            "ScatterplotLayer",
-            data=results,
-            get_position="[lon, lat]",
-            get_radius=30,
-            radius_units="meters",
-            get_fill_color=[220, 50, 50, 190],
-            get_line_color=[255, 255, 255, 180],
-            line_width_min_pixels=1,
-            pickable=True,
-            auto_highlight=True,
-        )
-
-        layers.append(incident_layer)
-
-    # Map view
-    view_state = pdk.ViewState(
-        latitude=search_lat,
-        longitude=search_lon,
-        zoom=13,
-        pitch=0,
-        bearing=0,
-    )
-
-    tooltip = {
-        "html": """
-        <b>Incident:</b> {incident_type}<br/>
-        <b>Date:</b> {date}<br/>
-        <b>Hour:</b> {hour}:00<br/>
-        <b>Distance:</b> {distance_miles} miles<br/>
-        <b>Address:</b> {address}
-        """,
-        "style": {
-            "backgroundColor": "steelblue",
-            "color": "white",
-        },
-    }
-
-    deck = pdk.Deck(
-        layers=layers,
-        initial_view_state=view_state,
-        map_style="light",
-        tooltip=tooltip,
-    )
-
-    st.pydeck_chart(
-        deck,
-        use_container_width=True,
-    )
-
-
-# ---------------------------------------------------------------------
-# Main proximity page
-# ---------------------------------------------------------------------
-
-def render(df):
-    """Render the Proximity Analysis page."""
-
-    st.title("Proximity Analysis")
-
-    st.write(
-        "Explore recorded Dallas police incidents around a "
-        "selected location. Adjust the search radius, date range, "
-        "time of day, and crime classifications."
-    )
-
-    if df.empty:
-        st.warning("No incident data is available.")
-        return
-
-    # Ensure date column is datetime
-    if not pd.api.types.is_datetime64_any_dtype(df["date"]):
-        df = df.copy()
-        df["date"] = pd.to_datetime(
-            df["date"],
-            errors="coerce",
-        )
+    df["date"] = pd.to_datetime(df["date"], errors="coerce")
 
     df = df.dropna(subset=["date", "lat", "lon"])
 
@@ -180,435 +140,345 @@ def render(df):
         st.warning("No incidents with valid dates and coordinates.")
         return
 
-    # Available dataset date range
     min_date = df["date"].min().date()
     max_date = df["date"].max().date()
 
     default_start = max(
         min_date,
-        max_date - timedelta(days=30),
+        max_date - pd.Timedelta(days=30),
     )
 
-    # Available filter choices
-    incident_options = get_filter_options(
-        df, "incident_type"
+    # ---------------------------------------------------------
+    # Search location map
+    # ---------------------------------------------------------
+
+    if "proximity_location" not in st.session_state:
+        st.session_state["proximity_location"] = None
+
+    if "proximity_results" not in st.session_state:
+        st.session_state["proximity_results"] = None
+
+    if "proximity_radius" not in st.session_state:
+        st.session_state["proximity_radius"] = DEFAULT_RADIUS
+
+    selected_location = st.session_state["proximity_location"]
+
+    if selected_location is not None:
+        search_lat, search_lon = selected_location
+    else:
+        search_lat, search_lon = None, None
+
+    # Show the previous results on the map until a new search is run.
+    previous_results = st.session_state["proximity_results"]
+
+    map_object = build_map(
+        search_lat=search_lat,
+        search_lon=search_lon,
+        radius=st.session_state["proximity_radius"],
+        results=previous_results,
     )
 
-    category_options = get_filter_options(
-        df, "nibrs_category"
+    map_output = st_folium(
+        map_object,
+        width=None,
+        height=620,
+        returned_objects=["last_clicked"],
+        key="proximity_dallas_map",
     )
 
-    crime_against_options = get_filter_options(
-        df, "crime_against"
-    )
+    # Save the coordinates from the user's map click.
+    clicked = map_output.get("last_clicked")
 
-    # -------------------------------------------------------------
+    if clicked is not None:
+        new_location = (
+            clicked["lat"],
+            clicked["lng"],
+        )
+
+        if new_location != st.session_state["proximity_location"]:
+            st.session_state["proximity_location"] = new_location
+            st.session_state["proximity_results"] = None
+            st.rerun()
+
+    selected_location = st.session_state["proximity_location"]
+
+    if selected_location is not None:
+        search_lat, search_lon = selected_location
+
+        st.success(
+            f"Search location selected: "
+            f"{search_lat:.5f}, {search_lon:.5f}"
+        )
+    else:
+        st.info("Click the map to drop your search point.")
+
+    # ---------------------------------------------------------
     # Search controls
-    # -------------------------------------------------------------
+    # ---------------------------------------------------------
 
-    st.subheader("Search Parameters")
+    st.markdown("### Search parameters")
 
-    with st.form("proximity_search_form"):
+    c1, c2 = st.columns(2)
 
-        st.markdown("#### Search Location")
+    radius = c1.slider(
+        "Search radius (miles)",
+        min_value=0.25,
+        max_value=5.0,
+        value=float(st.session_state["proximity_radius"]),
+        step=0.25,
+    )
 
-        location_col1, location_col2 = st.columns(2)
+    st.session_state["proximity_radius"] = radius
 
-        with location_col1:
-            search_lat = st.number_input(
-                "Latitude",
-                min_value=-90.0,
-                max_value=90.0,
-                value=32.7767,
-                step=0.0001,
-                format="%.6f",
-                help="Enter the latitude of your search location.",
-            )
+    date_range = st.date_input(
+        "Incident date range",
+        value=(default_start, max_date),
+        min_value=min_date,
+        max_value=max_date,
+    )
 
-        with location_col2:
-            search_lon = st.number_input(
-                "Longitude",
-                min_value=-180.0,
-                max_value=180.0,
-                value=-96.7970,
-                step=0.0001,
-                format="%.6f",
-                help="Enter the longitude of your search location.",
-            )
+    hour_range = st.slider(
+        "Time of day",
+        min_value=0,
+        max_value=23,
+        value=(0, 23),
+        format="%d:00",
+    )
 
-        st.caption(
-            "The default coordinates are an example location "
-            "in downtown Dallas."
-        )
+    st.caption(
+        f"Selected time: {hour_range[0]:02d}:00 – "
+        f"{hour_range[1]:02d}:59"
+    )
 
-        st.divider()
+    st.markdown("### Crime filters")
 
-        st.markdown("#### Geographic Range")
+    f1, f2, f3 = st.columns(3)
 
-        radius = st.slider(
-            "Search Radius (miles)",
-            min_value=0.25,
-            max_value=5.0,
-            value=1.0,
-            step=0.25,
-        )
+    incident_options = get_filter_options(df, "incident_type")
+    nibrs_options = get_filter_options(df, "nibrs_category")
+    against_options = get_filter_options(df, "crime_against")
 
-        st.divider()
+    crime_types = f1.multiselect(
+        "Incident type",
+        incident_options,
+    )
 
-        st.markdown("#### Date and Time")
+    nibrs_categories = f2.multiselect(
+        "NIBRS category",
+        nibrs_options,
+    )
 
-        date_range = st.date_input(
-            "Incident Date Range",
-            value=(default_start, max_date),
-            min_value=min_date,
-            max_value=max_date,
-        )
+    crime_against = f3.multiselect(
+        "Crime against",
+        against_options,
+    )
 
-        time_col1, time_col2 = st.columns(2)
-
-        with time_col1:
-            start_hour = st.slider(
-                "Starting Hour",
-                min_value=0,
-                max_value=23,
-                value=0,
-                help="0 = midnight",
-            )
-
-        with time_col2:
-            end_hour = st.slider(
-                "Ending Hour",
-                min_value=0,
-                max_value=23,
-                value=23,
-                help="23 = 11 PM",
-            )
-
-        st.divider()
-
-        st.markdown("#### Crime Filters")
-
-        incident_types = st.multiselect(
-            "Incident Type",
-            options=incident_options,
-            help="Leave blank to include all incident types.",
-        )
-
-        nibrs_categories = st.multiselect(
-            "NIBRS Crime Category",
-            options=category_options,
-            help="Leave blank to include all NIBRS categories.",
-        )
-
-        crime_against = st.multiselect(
-            "Crime Against",
-            options=crime_against_options,
-            help="Leave blank to include all crime classifications.",
-        )
-
-        submitted = st.form_submit_button(
-            "Search Nearby Incidents",
-            type="primary",
-            use_container_width=True,
-        )
-
-    # -------------------------------------------------------------
+    # ---------------------------------------------------------
     # Execute search
-    # -------------------------------------------------------------
+    # ---------------------------------------------------------
 
-    if submitted:
+    if st.button(
+        "Search Nearby",
+        type="primary",
+        use_container_width=True,
+    ):
 
-        if len(date_range) != 2:
-            st.error("Please select both a start date and end date.")
+        if selected_location is None:
+            st.warning("Click the map to select a search location.")
 
-        elif date_range[0] > date_range[1]:
-            st.error("Start date cannot be after end date.")
-
-        elif start_hour > end_hour:
-            st.error("Starting hour cannot be after ending hour.")
+        elif not isinstance(date_range, (tuple, list)) or len(date_range) != 2:
+            st.warning("Select both a start date and an end date.")
 
         else:
+            search_lat, search_lon = selected_location
 
             with st.spinner("Searching nearby incidents..."):
 
-                try:
+                results = search_nearby(
+                    df=df,
+                    search_lat=search_lat,
+                    search_lon=search_lon,
+                    radius=radius,
+                    start_date=date_range[0],
+                    end_date=date_range[1],
+                    crime_types=crime_types or None,
+                    nibrs_categories=nibrs_categories or None,
+                    crime_against=crime_against or None,
+                    start_hour=hour_range[0],
+                    end_hour=hour_range[1],
+                )
 
-                    results = search_nearby(
-                        df=df,
-                        search_lat=search_lat,
-                        search_lon=search_lon,
-                        radius=radius,
-                        start_date=date_range[0],
-                        end_date=date_range[1],
-                        crime_types=incident_types or None,
-                        nibrs_categories=nibrs_categories or None,
-                        crime_against=crime_against or None,
-                        start_hour=start_hour,
-                        end_hour=end_hour,
-                    )
+                st.session_state["proximity_results"] = results
 
-                    # Save results so they remain visible
-                    # when Streamlit reruns.
-                    st.session_state["proximity_results"] = results
+            st.rerun()
 
-                    st.session_state["proximity_location"] = (
-                        search_lat,
-                        search_lon,
-                    )
-
-                    st.session_state["proximity_radius"] = radius
-
-                    st.session_state["proximity_dates"] = date_range
-
-                    st.session_state["proximity_hours"] = (
-                        start_hour,
-                        end_hour,
-                    )
-
-                except Exception as error:
-                    st.error(f"Search failed: {error}")
-                    return
-
-    # -------------------------------------------------------------
-    # Display results
-    # -------------------------------------------------------------
-
-    if "proximity_results" not in st.session_state:
-
-        st.info(
-            "Enter a search location and parameters above, "
-            "then select Search Nearby Incidents."
-        )
-
-        return
+    # ---------------------------------------------------------
+    # Results
+    # ---------------------------------------------------------
 
     results = st.session_state["proximity_results"]
 
-    search_lat, search_lon = st.session_state[
-        "proximity_location"
-    ]
-
-    radius = st.session_state["proximity_radius"]
-
-    date_range = st.session_state["proximity_dates"]
-
-    start_hour, end_hour = st.session_state["proximity_hours"]
-
-    st.divider()
-
-    st.subheader("Search Results")
-
-    st.caption(
-        f"Search radius: {radius:.2f} miles | "
-        f"Dates: {date_range[0]} to {date_range[1]} | "
-        f"Hours: {start_hour}:00 to {end_hour}:00"
-    )
-
-    # -------------------------------------------------------------
-    # Summary metrics
-    # -------------------------------------------------------------
-
-    total_incidents = len(results)
-
-    if results.empty:
-
-        st.warning(
-            "No recorded incidents matched your search parameters."
-        )
-
-        display_proximity_map(
-            results,
-            search_lat,
-            search_lon,
-            radius,
-        )
-
+    if results is None:
         return
 
-    average_distance = results["distance_miles"].mean()
+    st.divider()
+    st.markdown("### Search results")
 
-    closest_distance = results["distance_miles"].min()
+    if results.empty:
+        st.info(
+            "No incidents found within the selected radius "
+            "and date/time range. Try increasing the radius "
+            "or expanding the date range."
+        )
+        return
 
-    farthest_distance = results["distance_miles"].max()
+    # Summary metrics
+    total = len(results)
 
-    days_covered = results["date"].dt.normalize().nunique()
-
-    incidents_per_day = (
-        total_incidents / days_covered
-        if days_covered
+    avg_distance = (
+        results["distance_miles"].mean()
+        if "distance_miles" in results.columns
         else 0
     )
 
-    metric1, metric2, metric3, metric4 = st.columns(4)
-
-    metric1.metric(
-        "Total Incidents",
-        f"{total_incidents:,}",
+    closest_distance = (
+        results["distance_miles"].min()
+        if "distance_miles" in results.columns
+        else 0
     )
 
-    metric2.metric(
-        "Average Distance",
-        format_distance(average_distance),
+    days = max(
+        1,
+        (pd.to_datetime(date_range[1]) -
+         pd.to_datetime(date_range[0])).days + 1,
     )
 
-    metric3.metric(
-        "Closest Incident",
-        format_distance(closest_distance),
+    m1, m2, m3, m4 = st.columns(4)
+
+    m1.metric("Incidents found", f"{total:,}")
+    m2.metric("Average distance", f"{avg_distance:.2f} mi")
+    m3.metric("Closest incident", f"{closest_distance:.2f} mi")
+    m4.metric("Incidents per day", f"{total / days:.1f}")
+
+    # ---------------------------------------------------------
+    # Results map
+    # ---------------------------------------------------------
+
+    st.markdown("### Incident map")
+
+    results_map = build_map(
+        search_lat=selected_location[0],
+        search_lon=selected_location[1],
+        radius=radius,
+        results=results,
     )
 
-    metric4.metric(
-        "Incidents / Day",
-        f"{incidents_per_day:.1f}",
+    st_folium(
+        results_map,
+        width=None,
+        height=620,
+        returned_objects=[],
+        key="proximity_results_map",
     )
 
-    # -------------------------------------------------------------
-    # Map
-    # -------------------------------------------------------------
+    # ---------------------------------------------------------
+    # Crime breakdown
+    # ---------------------------------------------------------
 
-    st.subheader("Incident Map")
-
-    st.caption(
-        "Blue marker = selected location | "
-        "Blue circle = search radius | "
-        "Red markers = recorded incidents"
-    )
-
-    display_proximity_map(
-        results,
-        search_lat,
-        search_lon,
-        radius,
-    )
-
-    # -------------------------------------------------------------
-    # Crime summaries
-    # -------------------------------------------------------------
-
-    st.divider()
-
-    st.subheader("Crime Breakdown")
+    st.markdown("### Crime breakdown")
 
     crime_summary = get_crime_summary(results)
 
-    chart_col1, chart_col2 = st.columns(2)
+    if not crime_summary.empty:
 
-    with chart_col1:
-
-        st.markdown("**Most Common Incident Types**")
-
-        st.bar_chart(
-            crime_summary.set_index("incident_type"),
-            horizontal=True,
+        crime_chart = (
+            alt.Chart(crime_summary)
+            .mark_bar()
+            .encode(
+                x=alt.X("count:Q", title="Incidents"),
+                y=alt.Y(
+                    "incident_type:N",
+                    sort="-x",
+                    title=None,
+                ),
+                tooltip=["incident_type", "count"],
+            )
+            .properties(height=300)
         )
 
-    with chart_col2:
-
-        st.markdown("**NIBRS Crime Categories**")
-
-        category_summary = (
-            results["nibrs_category"]
-            .astype(str)
-            .value_counts()
-            .rename_axis("nibrs_category")
-            .reset_index(name="count")
+        st.altair_chart(
+            crime_chart,
+            use_container_width=True,
         )
 
-        st.bar_chart(
-            category_summary.set_index("nibrs_category"),
-            horizontal=True,
-        )
+    # ---------------------------------------------------------
+    # Temporal analysis
+    # ---------------------------------------------------------
 
-    # -------------------------------------------------------------
-    # Temporal summaries
-    # -------------------------------------------------------------
-
-    st.divider()
-
-    st.subheader("Temporal Analysis")
+    st.markdown("### Temporal analysis")
 
     temporal = get_temporal_summary(results)
 
-    temporal_col1, temporal_col2 = st.columns(2)
+    left, right = st.columns(2)
 
-    with temporal_col1:
+    with left:
+        st.markdown("#### Incidents by hour")
 
-        st.markdown("**Incidents by Hour**")
+        if not temporal["by_hour"].empty:
+            st.bar_chart(
+                temporal["by_hour"].set_index("hour")
+            )
 
-        st.bar_chart(
-            temporal["by_hour"].set_index("hour"),
+    with right:
+        st.markdown("#### Incidents by day")
+
+        if not temporal["by_day"].empty:
+            st.bar_chart(
+                temporal["by_day"].set_index("day_of_week")
+            )
+
+    st.markdown("#### Incidents over time")
+
+    if not temporal["by_date"].empty:
+        st.line_chart(
+            temporal["by_date"].set_index("date")
         )
 
-    with temporal_col2:
+    # ---------------------------------------------------------
+    # Incident table and download
+    # ---------------------------------------------------------
 
-        st.markdown("**Incidents by Day of Week**")
-
-        st.bar_chart(
-            temporal["by_day"].set_index("day_of_week"),
-            horizontal=True,
-        )
-
-    st.markdown("**Incidents Over Time**")
-
-    st.line_chart(
-        temporal["by_date"].set_index("date"),
-    )
-
-    # -------------------------------------------------------------
-    # Incident table
-    # -------------------------------------------------------------
-
-    st.divider()
-
-    st.subheader("Nearby Incident Records")
-
-    st.caption(
-        "Incidents are sorted by distance from the selected location."
-    )
+    st.markdown("### Incident details")
 
     display_columns = [
         "incident_id",
+        "incident_type",
         "date",
         "hour",
-        "incident_type",
-        "nibrs_category",
-        "crime_against",
-        "address",
-        "division",
-        "beat",
         "distance_miles",
-        "lat",
-        "lon",
+        "address",
+        "beat",
+        "division",
+        "weapon",
+        "offense_status",
     ]
 
-    # Only display columns available in the dataset
     display_columns = [
-        column for column in display_columns
-        if column in results.columns
+        c for c in display_columns
+        if c in results.columns
     ]
-
-    display_results = results[display_columns].copy()
-
-    if "distance_miles" in display_results.columns:
-        display_results["distance_miles"] = (
-            display_results["distance_miles"].round(3)
-        )
 
     st.dataframe(
-        display_results,
+        results[display_columns],
         use_container_width=True,
         hide_index=True,
     )
 
-    # -------------------------------------------------------------
-    # CSV download
-    # -------------------------------------------------------------
-
     csv = results.to_csv(index=False).encode("utf-8")
 
     st.download_button(
-        label="Download Incident Results (CSV)",
+        "Download incident results (CSV)",
         data=csv,
-        file_name="dallas_proximity_incidents.csv",
+        file_name="proximity_incidents.csv",
         mime="text/csv",
-        use_container_width=True,
     )
