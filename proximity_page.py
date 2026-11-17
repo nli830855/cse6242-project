@@ -5,7 +5,7 @@ Proximity page.
 Called from app.py with the full incidents dataframe:
     proximity_page.render(df)
 
-Displays individual incident locations (not hexagonal aggregation)
+Displays individual incident locations 
 on a Dallas map styled to match the Severity page.
 """
 
