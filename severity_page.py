@@ -257,7 +257,7 @@ def monthly_chart(series: pd.Series, y_title: str, value_format: str) -> alt.Cha
 
 
 def render(view: pd.DataFrame) -> None:
-    st.subheader("Crime severity")
+    st.subheader("Crime Severity: Data Available Since Jan 2017")
     sev = add_severity(view)
     flags = FLAG_NAMES
     month = sev["date"].dt.strftime("%Y-%m")
