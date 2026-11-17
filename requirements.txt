@@ -5,4 +5,3 @@ pyarrow==25.0.1
 pydeck==0.9.3
 altair==5.0.1
 
-swiftmap[streamlit]
