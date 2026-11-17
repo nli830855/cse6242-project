@@ -1,6 +1,8 @@
 """Severity page (Grant). Called from app.py with the already-filtered `view`.
 
 """
+import base64
+import io
 import time
 
 import numpy as np
@@ -9,6 +11,7 @@ import plotly.graph_objects as go
 import pydeck as pdk
 import streamlit as st
 import altair as alt
+from PIL import Image
 
 from severity import FLAGS, FLAG_NAMES, add_severity
 
@@ -18,15 +21,33 @@ RAMP = np.array([[255, 255, 178], [254, 217, 118], [254, 178, 76], [253, 141, 60
 MAX_HEIGHT_M = 3000  # tallest hexagon
 DIVISION_EXCLUDE = {"Unknown"}
 
+# Weather radar map
+RADAR_CELL_M = 150    # grid cell size
+RADAR_SMOOTH_M = 400  # blur radius (gaussian sigma)
+RADAR_FLOOR = 0.01    # cells below 1% of the peak are not drawn
+RADAR_ALPHA = 170
+# NWS reflectivity style: green -> yellow -> red -> magenta
+RADAR_RAMP = np.array([
+    [0, 236, 0], [0, 200, 0], [0, 144, 0],
+    [255, 255, 0], [231, 192, 0], [255, 144, 0],
+    [255, 0, 0], [214, 0, 0], [192, 0, 0], [255, 0, 255],
+])
+
 # Flat-earth projection around Dallas; accurate enough at city scale
 M_PER_DEG_LAT = 111_320.0
 M_PER_DEG_LON = 111_320.0 * np.cos(np.radians(DALLAS["latitude"]))
 
 
-def hex_bins(df: pd.DataFrame, radius_m: float) -> pd.DataFrame:
-    """Assign incidents to a flat-top hex grid; return one row per hexagon."""
+def project(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """lon/lat -> meters east/north of DALLAS."""
     x = (df["lon"].to_numpy() - DALLAS["longitude"]) * M_PER_DEG_LON
     y = (df["lat"].to_numpy() - DALLAS["latitude"]) * M_PER_DEG_LAT
+    return x, y
+
+
+def hex_bins(df: pd.DataFrame, radius_m: float) -> pd.DataFrame:
+    """Assign incidents to a flat-top hex grid; return one row per hexagon."""
+    x, y = project(df)
 
     # fractional axial coordinates, then cube rounding to the nearest hexagon
     q = (2 / 3 * x) / radius_m
@@ -101,6 +122,71 @@ def legend(stops: np.ndarray) -> None:
     )
 
 
+def radar_edges(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """Cell edges in meters covering every incident in df, shared by all frames."""
+    x, y = project(df)
+    xe = np.arange(x.min(), x.max() + RADAR_CELL_M, RADAR_CELL_M)
+    ye = np.arange(y.min(), y.max() + RADAR_CELL_M, RADAR_CELL_M)
+    return xe, ye
+
+
+def radar_bounds(xe: np.ndarray, ye: np.ndarray) -> list[float]:
+    """[west, south, east, north] in lon/lat for the BitmapLayer."""
+    return [
+        float(DALLAS["longitude"] + xe.min() / M_PER_DEG_LON),
+        float(DALLAS["latitude"] + ye.min() / M_PER_DEG_LAT),
+        float(DALLAS["longitude"] + xe.max() / M_PER_DEG_LON),
+        float(DALLAS["latitude"] + ye.max() / M_PER_DEG_LAT),
+    ]
+
+
+def blur_matrix(n_cells: int) -> np.ndarray:
+    """Gaussian weights between every pair of cells along one axis."""
+    i = np.arange(n_cells)
+    sigma = RADAR_SMOOTH_M / RADAR_CELL_M
+    return np.exp(-0.5 * ((i[:, None] - i[None, :]) / sigma) ** 2)
+
+
+def radar_density(df: pd.DataFrame, xe, ye, bx, by) -> np.ndarray:
+    """Severity summed per cell, then blurred along both axes. Row 0 is the south edge."""
+    x, y = project(df)
+    h, _, _ = np.histogram2d(y, x, bins=[ye, xe], weights=df["severity"].to_numpy())
+    return by @ h @ bx
+
+
+def radar_stops(grids: list[np.ndarray]) -> np.ndarray:
+    """Quantile breaks over drawn cells in every frame, so a color means the same thing each month."""
+    floor = max(g.max() for g in grids) * RADAR_FLOOR
+    drawn = np.concatenate([g[g >= floor] for g in grids])
+    return np.quantile(drawn, np.linspace(0, 1, len(RADAR_RAMP)))
+
+
+def radar_image(grid: np.ndarray, stops: np.ndarray) -> str:
+    """Grid -> transparent PNG data URI."""
+    rgb = np.stack([np.interp(grid, stops, RADAR_RAMP[:, c]) for c in range(3)], axis=-1)
+    alpha = np.where(grid >= stops.min(), RADAR_ALPHA, 0)
+    rgba = np.dstack([rgb, alpha]).round().astype("uint8")
+    rgba = np.ascontiguousarray(rgba[::-1])  # image rows run north to south
+    buf = io.BytesIO()
+    Image.fromarray(rgba).save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def build_radar_map(grid: np.ndarray, stops: np.ndarray, bounds: list[float]) -> pdk.Deck:
+    layer = pdk.Layer("BitmapLayer", data=None, image=radar_image(grid, stops), bounds=bounds)
+    return pdk.Deck(layers=[layer], initial_view_state=pdk.ViewState(**DALLAS, zoom=10, pitch=0))
+
+
+def radar_section(grid: np.ndarray, stops: np.ndarray, bounds: list[float]) -> None:
+    st.markdown("##### Severity radar")
+    st.pydeck_chart(build_radar_map(grid, stops, bounds), height=620)
+    st.markdown(
+        f"<small>Incidents weighted by severity, blurred over about {RADAR_SMOOTH_M} m. "
+        "Green = lowest, then yellow, red, and magenta = highest.</small>",
+        unsafe_allow_html=True,
+    )
+
+
 def division_stats(df: pd.DataFrame, divisions: list[str]) -> pd.DataFrame:
     """Incident count and avg severity per division, in a fixed division order."""
     stats = (
@@ -114,35 +200,31 @@ def division_stats(df: pd.DataFrame, divisions: list[str]) -> pd.DataFrame:
     return stats
 
 
-def radar_ranges(all_stats) -> dict[str, tuple[float, float]]:
-    """Min/max of each metric across every frame, so shapes are comparable month to month."""
-    combined = pd.concat(list(all_stats))
-    return {col: (float(combined[col].min()), float(combined[col].max())) for col in ["count", "avg"]}
-
-
 def scale(s: pd.Series, lo: float, hi: float) -> pd.Series:
     if hi <= lo:
         return pd.Series(0.5, index=s.index)
     return ((s - lo) / (hi - lo)).clip(0, 1).fillna(0)
 
 
-def build_radar(stats: pd.DataFrame, ranges: dict[str, tuple[float, float]]) -> go.Figure:
-    theta = list(stats.index) + [stats.index[0]]
+def build_division_radar(stats: pd.DataFrame) -> go.Figure:
+    """Each metric scaled min to max across divisions; hover shows actual values."""
+    theta = list(stats.index)
+    theta = theta + theta[:1]  # close the shape
     fig = go.Figure()
     for col, name, fmt in [("count", "Incidents", ",.0f"), ("avg", "Avg severity", ".2f")]:
-        r = scale(stats[col], *ranges[col])
-        raw = stats[col]
+        r = list(scale(stats[col], stats[col].min(), stats[col].max()))
+        raw = list(stats[col])
         fig.add_trace(go.Scatterpolar(
-            r=list(r) + [r.iloc[0]],
+            r=r + r[:1],
             theta=theta,
             name=name,
             fill="toself",
-            customdata=list(raw) + [raw.iloc[0]],
+            customdata=raw + raw[:1],
             hovertemplate=f"%{{theta}}<br>{name}: %{{customdata:{fmt}}}<extra></extra>",
         ))
     fig.update_layout(
         polar=dict(radialaxis=dict(range=[0, 1], showticklabels=False)),
-        height=450,
+        height=400,
         margin=dict(t=30, b=30, l=60, r=60),
         legend=dict(orientation="h", y=-0.1),
     )
@@ -195,22 +277,26 @@ def render(view: pd.DataFrame) -> None:
         b = hex_bins(df, hex_radius)
         return b[b["count"] >= min_count]
 
+    # one radar grid for every frame
+    xe, ye = radar_edges(sev)
+    bx, by = blur_matrix(len(xe) - 1), blur_matrix(len(ye) - 1)
+    bounds = radar_bounds(xe, ye)
+
     if mode == "Whole period":
         hexes = bins_for(sev)
-        stats = division_stats(sev, divisions)
         if hexes.empty:
             st.info("No hexagons match. Try a lower minimum or a larger radius.")
         else:
             stops = color_stops(hexes["avg_severity"])
             st.pydeck_chart(build_deck(hexes, stops, hexes["count"].max()), height=620)
             legend(stops)
-        st.markdown("##### Incidents vs severity by division")
-        st.plotly_chart(build_radar(stats, radar_ranges([stats])), use_container_width=True, key="radar_all")
+        grid = radar_density(sev, xe, ye, bx, by)
+        radar_section(grid, radar_stops([grid]), bounds)
     else:
         months = sorted(month.unique())
         frames = {m: bins_for(sev[month == m]) for m in months}
-        stats = {m: division_stats(sev[month == m], divisions) for m in months}
-        ranges = radar_ranges(stats.values())
+        grids = {m: radar_density(sev[month == m], xe, ye, bx, by) for m in months}
+        r_stops = radar_stops(list(grids.values()))
         # one height scale and one color scale for every month
         max_count = max((f["count"].max() for f in frames.values() if not f.empty), default=1)
         nonempty = [f["avg_severity"] for f in frames.values() if not f.empty]
@@ -229,8 +315,8 @@ def render(view: pd.DataFrame) -> None:
                     st.info("No hexagons match this month.")
                 else:
                     st.pydeck_chart(build_deck(frames[m], stops, max_count), height=620)
-                st.markdown("##### Incidents vs severity by division")
-                st.plotly_chart(build_radar(stats[m], ranges), use_container_width=True, key=f"radar_{m}")
+                    legend(stops)
+                radar_section(grids[m], r_stops, bounds)
 
         if play:
             for m in months:
@@ -238,9 +324,6 @@ def render(view: pd.DataFrame) -> None:
                 time.sleep(speed)
         else:
             show(pick)
-
-        if stops is not None:
-            legend(stops)
 
     monthly = sev.groupby(month)["severity"].agg(["size", "mean"])
     monthly.columns = ["Incidents", "Avg severity"]
@@ -252,7 +335,8 @@ def render(view: pd.DataFrame) -> None:
         st.subheader("Incidents by month")
         st.altair_chart(monthly_chart(monthly["Incidents"], "Incidents", ",d"), use_container_width=True)
 
-    if flags:
+    left, right = st.columns(2)
+    with left:
         st.subheader("Flag rates")
         rates = pd.DataFrame({
             "flag": [FLAGS[f][0] for f in flags],
@@ -265,4 +349,7 @@ def render(view: pd.DataFrame) -> None:
         )
         bars = base.mark_bar()
         labels = base.mark_text(align="left", dx=4).encode(text=alt.Text("pct:Q", format=".2%"))
-        st.altair_chart((bars + labels).properties(height=200), use_container_width=True)
+        st.altair_chart((bars + labels).properties(height=400), use_container_width=True)
+    with right:
+        st.subheader("Incidents vs severity by division")
+        st.plotly_chart(build_division_radar(division_stats(sev, divisions)), use_container_width=True)
