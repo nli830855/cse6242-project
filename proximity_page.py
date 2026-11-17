@@ -546,8 +546,7 @@ def render(df):
             "Search radius (miles)",
             min_value=0.25,
             max_value=5.0,
-            min_value=None if False else 0.25,
-            max_value=5.0,
+            value=DEFAULT_RADIUS,
             step=0.25,
             key="proximity_radius_slider",
         )
