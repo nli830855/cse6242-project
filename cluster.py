@@ -51,13 +51,11 @@ def cluster_quarters(df, eps=1700, ms_ref=220, n_ref=None, plot=False):
 
         c_frames.append(calculate_centroids(clusters, quarter))
         b_frames.append(calculate_boundaries(clusters, quarter))
-        if quarter == pd.Period("2020Q4", freq='Q'):
+        if quarter == pd.Period("2026Q2", freq='Q'):
             break
 
     centroids = pd.concat(c_frames, ignore_index=True)
     boundaries = pd.concat(b_frames, ignore_index=True)
-    print(centroids.head())
-    print(boundaries.head())
 
     cb = pd.merge(centroids, boundaries, on=["quarter", "label2"], how="left")
 
@@ -75,7 +73,7 @@ def plot_clusters(cb):
 
     for quarter, group in cb.groupby("quarter"):
         fig, ax = plt.subplots(figsize=(8, 8))
-        ax.scatter(group.cx, group.cy, s=group.n/10, label=f"{quarter} (n={len(group)})")
+        ax.scatter(group.cx, group.cy, s=50, label=f"{quarter} (n={len(group)})")
         for _, row in group.iterrows():
             x, y = row.hull.exterior.xy
             ax.plot(x, y, label=f"{quarter} (label={row.label2})")
@@ -86,21 +84,26 @@ def plot_clusters(cb):
         plt.savefig(f"cluster_figs/centroids_boundaries_{quarter}.png", bbox_inches="tight", dpi=300)
         plt.close()
 
+def clean_split(df):
+    df = df[["date", "year", "month", "lat", "lon"]].dropna()
+
+    # Convert coordinates from lat/lon degrees to feet (EPSG:2276)
+    tf = Transformer.from_crs("EPSG:4326", "EPSG:2276", always_xy=True)
+    df["x"], df["y"] = tf.transform(df["lon"].to_numpy(), df["lat"].to_numpy())
+
+    # Split the data into quarters
+    df["quarter"] = pd.to_datetime(df["date"]).dt.to_period("Q")
+
+    # Filter June 2014 to present
+    df = df[df["quarter"] > pd.Period("2014Q2", freq='Q')]
+
+    return df
+    
 df = pd.read_parquet("data/incidents.parquet")
 
-df = df[["date", "year", "month", "lat", "lon"]].dropna()
+df = clean_split(df)
 
-# Convert coordinates from lat/lon degrees to feet (EPSG:2276)
-tf = Transformer.from_crs("EPSG:4326", "EPSG:2276", always_xy=True)
-df["x"], df["y"] = tf.transform(df["lon"].to_numpy(), df["lat"].to_numpy())
-
-# Split the data into quarters
-df["quarter"] = pd.to_datetime(df["date"]).dt.to_period("Q")
-
-# Filter June 2014 to present
-df = df[df["quarter"] > pd.Period("2014Q2", freq='Q')]
 counts = df["quarter"].value_counts().sort_index()
-
 n_ref = counts.median()
 
 cb = cluster_quarters(df, n_ref=n_ref)
