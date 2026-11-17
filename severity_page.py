@@ -22,9 +22,9 @@ MAX_HEIGHT_M = 3000  # tallest hexagon
 DIVISION_EXCLUDE = {"Unknown"}
 
 # Weather radar map
-RADAR_CELL_M = 150    # grid cell size
-RADAR_SMOOTH_M = 400  # blur radius (gaussian sigma)
-RADAR_FLOOR = 0.01    # cells below 1% of the peak are not drawn
+RADAR_CELL_M = 100    # grid cell size
+RADAR_SMOOTH_M = 150  # blur radius (gaussian sigma)
+RADAR_FLOOR = 0.05    # cells below 1% of the peak are not drawn
 RADAR_ALPHA = 170
 # NWS reflectivity style: green -> yellow -> red -> magenta
 RADAR_RAMP = np.array([
@@ -173,7 +173,6 @@ def radar_image(grid: np.ndarray, stops: np.ndarray) -> str:
 
 
 def build_radar_map(grid: np.ndarray, stops: np.ndarray, bounds: list[float]) -> pdk.Deck:
-    # pdk.types.String stops pydeck from parsing the data URI as an expression
     image = pdk.types.String(radar_image(grid, stops))
     layer = pdk.Layer("BitmapLayer", data=None, image=image, bounds=bounds)
     return pdk.Deck(layers=[layer], initial_view_state=pdk.ViewState(**DALLAS, zoom=10, pitch=0))
