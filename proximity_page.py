@@ -396,7 +396,23 @@ def render(df):
     )
 
     # --------------------------------------------------------------
-    # 3. SEARCH
+    # 3. RESULTS MAP
+    # --------------------------------------------------------------
+
+    st.subheader("3. Incidents Within Search Radius")
+
+    if results.empty:
+        st.info("No incidents matched the selected search criteria.")
+    else:
+        render_results_map(
+            results=results,
+            search_lat=search_lat,
+            search_lon=search_lon,
+            radius=radius,
+        )
+
+    # --------------------------------------------------------------
+    # 4. SEARCH
     # --------------------------------------------------------------
 
     results = search_nearby(
@@ -417,11 +433,11 @@ def render(df):
         results = pd.DataFrame()
 
     # --------------------------------------------------------------
-    # 3. SUMMARY METRICS
+    # 4. SUMMARY METRICS
     # --------------------------------------------------------------
 
     st.divider()
-    st.subheader("3. Search Results")
+    st.subheader("4. Search Results")
 
     total = len(results)
 
@@ -439,28 +455,12 @@ def render(df):
     m3.metric("Closest Incident", f"{closest_distance:.2f} mi")
 
     # --------------------------------------------------------------
-    # 4. RESULTS MAP
-    # --------------------------------------------------------------
-
-    st.subheader("5. Incidents Within Search Radius")
-
-    if results.empty:
-        st.info("No incidents matched the selected search criteria.")
-    else:
-        render_results_map(
-            results=results,
-            search_lat=search_lat,
-            search_lon=search_lon,
-            radius=radius,
-        )
-
-    # --------------------------------------------------------------
     # 5. CRIME BREAKDOWN
     # --------------------------------------------------------------
 
     if not results.empty:
 
-        st.subheader("4. Crime Breakdown")
+        st.subheader("5. Crime Breakdown")
 
         if "nibrs_category" in results.columns:
             crime_counts = (
