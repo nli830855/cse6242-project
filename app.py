@@ -144,7 +144,7 @@ if page == "Severity":
 #---------------------------------------------------------------- proximity page (Daniel)
 if page == "Proximity":
     import proximity_page
-    proximity_page.render(view)
+    proximity_page.render(df)
     st.stop()
 # ---------------------------------------------------------------- headline numbers
 n_days = max((view["date"].max() - view["date"].min()).days + 1, 1)
