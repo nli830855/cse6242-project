@@ -6,7 +6,6 @@ Called from app.py with the full incidents dataframe:
     proximity_page.render(df)
 
 Uses standard Streamlit + PyDeck.
-No HTML, JavaScript, Folium, or Altair.
 """
 
 import pandas as pd
@@ -288,52 +287,10 @@ def render(df):
         return
 
     # --------------------------------------------------------------
-    # 1. SEARCH LOCATION
+    # 1. FILTERS
     # --------------------------------------------------------------
 
-    st.subheader("1. Select Search Location")
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        search_lat = st.number_input(
-            "Latitude",
-            min_value=LAT_MIN,
-            max_value=LAT_MAX,
-            value=DALLAS["latitude"],
-            step=0.001,
-            format="%.5f",
-        )
-
-    with col2:
-        search_lon = st.number_input(
-            "Longitude",
-            min_value=LON_MIN,
-            max_value=LON_MAX,
-            value=DALLAS["longitude"],
-            step=0.001,
-            format="%.5f",
-        )
-
-    with col3:
-        radius = st.slider(
-            "Search Radius (miles)",
-            min_value=0.25,
-            max_value=5.0,
-            value=DEFAULT_RADIUS,
-            step=0.25,
-        )
-
-    st.caption(
-        f"Search center: {search_lat:.5f}, {search_lon:.5f} "
-        f"| Radius: {radius:.2f} miles"
-    )
-
-    # --------------------------------------------------------------
-    # 2. FILTERS
-    # --------------------------------------------------------------
-
-    st.subheader("2. Filter Search Results")
+    st.subheader("1. Filter Search Results")
 
     if "date" not in data.columns:
         st.error("The incidents dataframe must contain a date column.")
@@ -393,6 +350,48 @@ def render(df):
         options=nibrs_options,
         default=[],
         help="Leave blank to include all NIBRS categories.",
+    )
+
+    # --------------------------------------------------------------
+    # 2. SEARCH LOCATION
+    # --------------------------------------------------------------
+
+    st.subheader("2. Select Search Location")
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        search_lat = st.number_input(
+            "Latitude",
+            min_value=LAT_MIN,
+            max_value=LAT_MAX,
+            value=DALLAS["latitude"],
+            step=0.001,
+            format="%.5f",
+        )
+
+    with col2:
+        search_lon = st.number_input(
+            "Longitude",
+            min_value=LON_MIN,
+            max_value=LON_MAX,
+            value=DALLAS["longitude"],
+            step=0.001,
+            format="%.5f",
+        )
+
+    with col3:
+        radius = st.slider(
+            "Search Radius (miles)",
+            min_value=0.25,
+            max_value=5.0,
+            value=DEFAULT_RADIUS,
+            step=0.25,
+        )
+
+    st.caption(
+        f"Search center: {search_lat:.5f}, {search_lon:.5f} "
+        f"| Radius: {radius:.2f} miles"
     )
 
     # --------------------------------------------------------------
