@@ -5,3 +5,5 @@ pyarrow==25.0.1
 pydeck==0.9.3
 pyproj==3.7.2
 scikit-learn==1.17.1
+altair==5.0.1
+

@@ -28,14 +28,25 @@ COLUMNS = {
     "NIBRS Crime": "nibrs_crime",
     "NIBRS Crime Category": "nibrs_category",
     "NIBRS Crime Against": "crime_against",
+    "NIBRS Group": "nibrs_group",
+    "Hate Crime": "hate_crime",
+    "Gang Related Offense": "gang_related",
+    "Drug Related Istevencident": "drug_related",  # sic: the raw header has this typo
     "Zip Code": "zip_code",
     "Location1": "location",
 }
 CATEGORICAL = [
     "incident_type", "location_type", "beat", "division", "sector", "council_district",
     "victim_type", "offense_status", "weapon", "nibrs_crime", "nibrs_category",
-    "crime_against", "zip_code",
+    "crime_against", "nibrs_group", "zip_code",
 ]
+# Raw codes -> True/False. Anything else (blank, UNK, Unknown, stray codes) becomes <NA>.
+# Gang Related Offense switched from "Yes" to "G" in 2018. "J" is undocumented, so it is left as <NA>.
+INDICATORS = {
+    "hate_crime": {"Yes": True, "No": False},
+    "gang_related": {"Yes": True, "G": True, "No": False},
+    "drug_related": {"Yes": True, "No": False},
+}
 # Rough Dallas bounding box, drops geocoding junk
 LAT_RANGE, LON_RANGE = (32.5, 33.1), (-97.1, -96.4)
 
@@ -53,6 +64,8 @@ def clean(chunk: pd.DataFrame) -> pd.DataFrame:
     chunk["hour"] = pd.to_numeric(chunk["time"].str[:2], errors="coerce").astype("Int8")
     chunk = chunk.drop(columns="time")
     chunk["division"] = chunk["division"].str.upper().str.strip()
+    for col, mapping in INDICATORS.items():
+        chunk[col] = chunk[col].str.strip().map(mapping).astype("boolean")
     return chunk
 
 
