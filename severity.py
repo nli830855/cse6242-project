@@ -16,12 +16,14 @@ GROUP_WEIGHTS = {"A": 3, "B": 2, "C": 1}
 # prep_data.py writes blanks as "Unknown"
 BLANK_VALUES = {"", "UNKNOWN", "NAN"}
 
-# flag -> (column, values that score 0). Blank always scores 0.
+# flag -> (column, values that score 0). Blank always scores 0. Case-insensitive.
+# hate_crime / gang_related / drug_related are already True/False/<NA> from INDICATORS
+# in prep_data.py: True scores 1, False and <NA> score 0.
 FLAGS = {
     "weapon_flag": ("weapon", {"None (Mutually Exclusive)", "Unknown"}),
-    "hate_crime_flag": ("hate_crime", {"No"}),
-    "gang_flag": ("gang_related", {"UNK"}),
-    "drug_flag": ("drug_related", {"No", "UNK"}),
+    "hate_crime_flag": ("hate_crime", set()),
+    "gang_flag": ("gang_related", set()),
+    "drug_flag": ("drug_related", set()),
 }
 
 FLAG_NAMES = list(FLAGS)
@@ -38,9 +40,10 @@ def _lookup(col: pd.Series, rule) -> np.ndarray:
 
 #input the flag
 def _flag(col: pd.Series, zero_values: set[str]) -> np.ndarray:
+    if pd.api.types.is_bool_dtype(col):
+        return col.fillna(False).to_numpy(dtype="float32")
     zeros = BLANK_VALUES | {v.strip().upper() for v in zero_values}
-    labels = col.astype("string").fillna("").astype("category")
-    return _lookup(labels, lambda value: 0.0 if value in zeros else 1.0)
+    return _lookup(col, lambda value: 0.0 if value in zeros else 1.0)
 
 
 def _group_weight(value: str) -> float:
