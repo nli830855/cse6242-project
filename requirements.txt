@@ -9,4 +9,4 @@ altair==5.0.1
 plotly
 statsmodels>=0.14
 ruptures>=1.1
-
+shapely==2.2.0
