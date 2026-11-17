@@ -2,15 +2,85 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.cluster import DBSCAN
 from pyproj import Transformer
+from shapely.geometry import MultiPoint
 
-def summarize(sample, labels, quarter):
-    d = sample.assign(label=labels)
-    d = d[d["label"] != -1]
-    out = d.groupby("label").agg(
+def calculate_centroids(clusters, quarter):
+    out = clusters.groupby("label").agg(
         n=("x", "size"), cx=("x", "mean"), cy=("y", "mean")
     ).reset_index()
     out["quarter"] = quarter
     return out
+
+def calculate_boundaries(clusters, quarter):
+    rows = []
+    for label, group in clusters.groupby("label"):
+        pts = MultiPoint(group[["x", "y"]].drop_duplicates().to_numpy())
+        hull = pts.convex_hull
+        rows.append((quarter, label, hull))
+    return pd.DataFrame(rows, columns=["quarter", "label", "hull"])
+
+def cluster_quarters(df, eps=1700, ms_ref=200, n_ref=None, plot=False):
+    c_frames = []
+    b_frames = []
+
+    for quarter, sample in df.groupby("quarter"):
+        print(f"Clustering for quarter {quarter}...")
+
+        ms_q = round(ms_ref * len(sample)/n_ref)
+        labels = DBSCAN(eps=eps, min_samples=ms_q).fit_predict(sample[["x", "y"]])
+
+        # Attach labels to the sample for visualization
+        labelled_pts = sample.assign(label=labels)
+
+        noise = labelled_pts[labelled_pts.label == -1]
+        clusters = labelled_pts[labelled_pts.label != -1]
+ 
+        # Simple visualization of clusters for each quarter for tuning hyperparameters
+        if plot:
+            fig, ax = plt.subplots(figsize=(8, 8))
+            ax.scatter(noise.x, noise.y, s=3, c="lightgray", label="noise")
+            ax.scatter(clusters.x, clusters.y, s=6, c=clusters.label, cmap="tab20")
+            ax.set_aspect("equal")  # both axes are feet, so circles must look like circles
+            ax.set_title(f"DBSCAN Clustering (eps={eps}, min_samples={ms_q}) for quarter {quarter}")
+            ax.legend()
+            plt.savefig(f"cluster_figs/clusters{quarter}.png", bbox_inches="tight", dpi=300)
+            plt.close()
+
+        c_frames.append(calculate_centroids(clusters, quarter))
+        b_frames.append(calculate_boundaries(clusters, quarter))
+        if quarter == pd.Period("2020Q4", freq='Q'):
+            break
+
+    centroids = pd.concat(c_frames, ignore_index=True)
+    boundaries = pd.concat(b_frames, ignore_index=True)
+
+    cb = pd.merge(centroids, boundaries, on=["quarter", "label"], how="left")
+
+    return cb
+
+# One plot for each quarter, showing the centroids and boundaries of the clusters
+def plot_clusters(cb):
+    lo, hi = 0.005, 0.995                      # trim stray outliers
+    xmin, xmax = cb["cx"].quantile([lo, hi])
+    ymin, ymax = cb["cy"].quantile([lo, hi])
+
+    padx, pady = 0.03 * (xmax - xmin), 0.03 * (ymax - ymin)
+    XLIM = (xmin - padx, xmax + padx)
+    YLIM = (ymin - pady, ymax + pady)
+
+    for quarter, group in cb.groupby("quarter"):
+        fig, ax = plt.subplots(figsize=(8, 8))
+        ax.scatter(group.cx, group.cy, s=group.n/10, label=f"{quarter} (n={len(group)})")
+        for _, row in group.iterrows():
+            x, y = row.hull.exterior.xy
+            ax.plot(x, y, label=f"{quarter} (label={row.label})")
+        ax.set_xlim(XLIM)
+        ax.set_ylim(YLIM)
+        ax.set_aspect("equal", adjustable="box")
+        ax.set_title(f"DBSCAN Clustering Centroids and Boundaries {quarter}")
+        ax.legend()
+        plt.savefig(f"cluster_figs/centroids_boundaries_{quarter}.png", bbox_inches="tight", dpi=300)
+        plt.close()
 
 df = pd.read_parquet("data/incidents.parquet")
 
@@ -27,37 +97,9 @@ df["quarter"] = pd.to_datetime(df["date"]).dt.to_period("Q")
 df = df[df["quarter"] > pd.Period("2014Q2", freq='Q')]
 counts = df["quarter"].value_counts().sort_index()
 
-eps = 1700
-ms_ref = 200
 n_ref = counts.median()
 
-# for eps in [1300, 1400, 1500, 1600, 1700, 1800, 1900]:
-# for ms in [150, 155, 160, 165, 170, 175, 180]:
-frames = []    
-for quarter, sample in df.groupby("quarter"):
-    print(f"Clustering for quarter {quarter}...")
+cb = cluster_quarters(df, n_ref=n_ref)
+print(cb.head())
 
-    ms_q = round(ms_ref * len(sample)/n_ref)
-    labels = DBSCAN(eps=eps, min_samples=ms_q).fit_predict(sample[["x", "y"]])
-
-    plot_df = sample.assign(label=labels)
-
-    noise = plot_df[plot_df.label == -1]
-    clustered = plot_df[plot_df.label != -1]
-
-    fig, ax = plt.subplots(figsize=(8, 8))
-    ax.scatter(noise.x, noise.y, s=3, c="lightgray", label="noise")
-    ax.scatter(clustered.x, clustered.y, s=6, c=clustered.label, cmap="tab20")
-    ax.add_patch(plt.Circle((clustered.x.iloc[0], clustered.y.iloc[0]), eps, fill=False, color="red"))  # eps for scale
-    ax.set_aspect("equal")  # both axes are feet, so circles must look like circles
-    ax.set_title(f"DBSCAN Clustering (eps={eps}, min_samples={ms_q}) for quarter {quarter}")
-    ax.legend()
-    plt.savefig(f"cluster_figs/clusters{quarter}.png", bbox_inches="tight", dpi=300)
-    frames.append(summarize(sample, labels, quarter))
-    if quarter == pd.Period("2023Q4", freq='Q'):
-        break
-
-centroids = pd.concat(frames, ignore_index=True)
-
-
-
+plot_clusters(cb)
