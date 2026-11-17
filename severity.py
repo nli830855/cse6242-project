@@ -1,9 +1,10 @@
 """Per-incident severity score.
 
-    Severity = (5 + sum of incident flags) x group weight / 2.7
+    Severity = (5 + sum of flags) x group weight / 2.7
 
-Group weight: NIBRS Group A = 3, Group B = 2, Group C / no NIBRS group = 1.
-Each incident flag is 0 or 1. With all four flags, the max score is (5 + 4) x 3 / 2.7 = 10.
+Group weight: A = 3, B = 2, C = 1, blank = 0.
+Flags: weapon, hate crime, gang related, drug related (0 or 1 each).
+Max score is (5 + 4) x 3 / 2.7 = 10.
 """
 import numpy as np
 import pandas as pd
@@ -11,15 +12,13 @@ import pandas as pd
 BASE = 5
 NORMALIZER = 2.7
 GROUP_WEIGHTS = {"A": 3, "B": 2, "C": 1}
-BLANK_GROUP_WEIGHT = 0
-MISSING_COLUMN_WEIGHT = 1  # used only until nibrs_group is added in prep_data.py
 
-# prep_data.py fills empty cells with "Unknown", so treat that as blank too
+# prep_data.py writes blanks as "Unknown"
 BLANK_VALUES = {"", "UNKNOWN", "NAN"}
 
-# flag name -> (column in incidents.parquet, values that count as 0 for this flag)
-# A flag is only used when its column exists, so adding a column in prep_data.py turns it on.
-# Use set() for a flag with no zero values; {} would be an empty dict, not a set.
+# flag -> (column, values that score 0). Blank always scores 0. Case-insensitive.
+# hate_crime / gang_related / drug_related are already True/False/<NA> from INDICATORS
+# in prep_data.py: True scores 1, False and <NA> score 0.
 FLAGS = {
     "weapon_flag": ("weapon", {"None (Mutually Exclusive)", "Unknown"}),
     "hate_crime_flag": ("hate_crime", set()),
@@ -27,51 +26,44 @@ FLAGS = {
     "drug_flag": ("drug_related", set()),
 }
 
+FLAG_NAMES = list(FLAGS)
+REQUIRED_COLUMNS = ["nibrs_group", *(col for col, _ in FLAGS.values())]
+
 
 def _lookup(col: pd.Series, rule) -> np.ndarray:
-    """Score each category once, then broadcast to rows via category codes (fast)."""
+    # Score each category once, then map back to rows by code
+    codes = col.cat.codes.to_numpy()
+    if (codes < 0).any():
+        raise ValueError(f"{col.name} has NaN values; rerun prep_data.py")
     table = np.array([rule(str(c).strip().upper()) for c in col.cat.categories], dtype="float32")
-    return table[col.cat.codes.to_numpy()]
+    return table[codes]
 
-
-def _flag(col: pd.Series, zero_values: set[str]):
-    """0/1 per row. True/False indicator columns: True = 1, False or <NA> (unknown) = 0."""
+#input the flag
+def _flag(col: pd.Series, zero_values: set[str]) -> np.ndarray:
     if pd.api.types.is_bool_dtype(col):
         return col.fillna(False).to_numpy(dtype="float32")
-    return _lookup(col, _flag_rule(zero_values))
-
-
-def _flag_rule(zero_values: set[str]):
-    """1 if the cell has a value, 0 if it's blank or listed in zero_values."""
-    zeros = BLANK_VALUES | {v.upper() for v in zero_values}
-    return lambda value: 0.0 if value in zeros else 1.0
+    zeros = BLANK_VALUES | {v.strip().upper() for v in zero_values}
+    return _lookup(col, lambda value: 0.0 if value in zeros else 1.0)
 
 
 def _group_weight(value: str) -> float:
     if value in BLANK_VALUES:
-        return BLANK_GROUP_WEIGHT
-    letter = value.replace("GROUP", "").strip()[:1]
-    return GROUP_WEIGHTS.get(letter, BLANK_GROUP_WEIGHT)
-
-
-def active_flags(df: pd.DataFrame) -> list[str]:
-    return [name for name, (col, _) in FLAGS.items() if col in df.columns]
+        return 0.0
+    if value not in GROUP_WEIGHTS:
+        raise ValueError(f"Unexpected nibrs_group value: {value!r}")
+    return GROUP_WEIGHTS[value]
 
 
 def add_severity(df: pd.DataFrame) -> pd.DataFrame:
-    flags = {
-        name: _flag(df[col], zeros)
-        for name, (col, zeros) in FLAGS.items()
-        if col in df.columns
-    }
-    flag_sum = np.sum(list(flags.values()), axis=0) if flags else np.zeros(len(df), dtype="float32")
+    missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
+    if missing:
+        raise KeyError(f"incidents.parquet is missing {missing}; rerun prep_data.py")
 
-    if "nibrs_group" in df.columns:
-        group = _lookup(df["nibrs_group"], _group_weight)
-    else:
-        group = np.full(len(df), MISSING_COLUMN_WEIGHT, dtype="float32")
-
+    flags = {name: _flag(df[col], zeros) for name, (col, zeros) in FLAGS.items()}
+    flag_sum = np.sum(list(flags.values()), axis=0)
+    group = _lookup(df["nibrs_group"], _group_weight)
     severity = (BASE + flag_sum) * group / NORMALIZER
+
     return df.assign(
         **{name: values.astype("int8") for name, values in flags.items()},
         group_weight=group.astype("int8"),
