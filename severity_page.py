@@ -22,10 +22,10 @@ MAX_HEIGHT_M = 3000  # tallest hexagon
 DIVISION_EXCLUDE = {"Unknown"}
 
 # Weather radar map (150/400/0.01 provided unclear splits, just all red)
-RADAR_CELL_M = 100    # grid cell size
-RADAR_SMOOTH_M = 150  # blur radius (gaussian sigma)
-RADAR_FLOOR = 0.025    # cells below 1% of the peak are not drawn
-RADAR_ALPHA = 170
+RADAR_CELL_M = 100    # grid cell size, increase = bigger groupings
+RADAR_SMOOTH_M = 100  # blur radius (gaussian sigma), increase = merging of hotspots
+RADAR_FLOOR = 0.01    # cells below this fraction of the peak are transparent, increase = fewer cells drawn
+RADAR_ALPHA = 150   #Opacity of the added coloring, increase = hide more of the underlying map
 # NWS reflectivity style: green -> yellow -> red -> magenta
 RADAR_RAMP = np.array([
     [0, 236, 0], [0, 200, 0], [0, 144, 0],
