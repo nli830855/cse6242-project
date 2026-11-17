@@ -330,25 +330,6 @@ def render(df):
     )
 
     # --------------------------------------------------------------
-    # 2. DALLAS MAP
-    # --------------------------------------------------------------
-
-    st.subheader("2. Dallas Incident Map")
-
-    render_map(
-        data=data,
-        search_lat=search_lat,
-        search_lon=search_lon,
-        radius=radius,
-    )
-
-    st.caption(
-        "Blue marker = search location | "
-        "Red circle = search radius | "
-        "Gray points = Dallas incidents"
-    )
-
-    # --------------------------------------------------------------
     # 3. FILTERS
     # --------------------------------------------------------------
 
