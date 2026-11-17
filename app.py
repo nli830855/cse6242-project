@@ -136,12 +136,16 @@ if view.empty:
     st.stop()
 
 # ---------------------------------------------------------------- severity page (Grant)
-page = st.radio("Page", ["Incident map", "Severity"], horizontal=True, label_visibility="collapsed")
+page = st.radio("Page", ["Incident map", "Severity", "Proximity"], horizontal=True, label_visibility="collapsed")
 if page == "Severity":
     import severity_page
     severity_page.render(view)
     st.stop()
-
+#---------------------------------------------------------------- proximity page (Daniel)
+if page == "Proximity":
+    import proximity_page
+    proximity_page.render(view)
+    st.stop()
 # ---------------------------------------------------------------- headline numbers
 n_days = max((view["date"].max() - view["date"].min()).days + 1, 1)
 top_category = view["nibrs_category"].value_counts()
