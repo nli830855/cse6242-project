@@ -5,8 +5,8 @@ Proximity page.
 Called from app.py with the full incidents dataframe:
     proximity_page.render(df)
 
-Displays individual incident locations (not hexagonal aggregation) on a
-Dallas map styled to match the Severity page's basemap and camera angle.
+Displays individual incident locations (not hexagonal aggregation)
+on a Dallas map styled to match the Severity page.
 """
 
 import numpy as np
@@ -23,7 +23,7 @@ from proximity import (
 
 
 # ---------------------------------------------------------------------
-# MAP SETTINGS — MATCH THE SEVERITY PAGE
+# MAP SETTINGS
 # ---------------------------------------------------------------------
 
 DALLAS = dict(latitude=32.80, longitude=-96.78)
@@ -33,38 +33,8 @@ LAT_MAX = 33.06
 LON_MIN = -97.05
 LON_MAX = -96.48
 
-M_PER_DEG_LAT = 111_320.0
-M_PER_DEG_LON = 111_320.0 * np.cos(np.radians(DALLAS["latitude"]))
-
 DEFAULT_RADIUS = 1.0
 MAX_MAP_INCIDENTS = 2000
-
-
-# ---------------------------------------------------------------------
-# LOCATION GRID
-# ---------------------------------------------------------------------
-
-@st.cache_data
-def get_location_grid(spacing_m=500):
-    """
-    Generate selectable candidate locations across Dallas.
-    The user selects a blue point to choose the search center.
-    """
-
-    lat_step = spacing_m / M_PER_DEG_LAT
-    lon_step = spacing_m / M_PER_DEG_LON
-
-    latitudes = np.arange(LAT_MIN, LAT_MAX, lat_step)
-    longitudes = np.arange(LON_MIN, LON_MAX, lon_step)
-
-    lon_grid, lat_grid = np.meshgrid(longitudes, latitudes)
-
-    grid = pd.DataFrame({
-        "latitude": lat_grid.ravel(),
-        "longitude": lon_grid.ravel(),
-    })
-
-    return grid
 
 
 # ---------------------------------------------------------------------
@@ -86,29 +56,6 @@ def get_filter_options(df, column):
     )
 
 
-def get_selected_map_location(selection):
-    """
-    Extract the selected candidate location from Streamlit's
-    PyDeck selection response.
-    """
-
-    try:
-        selected = selection["selection"]["objects"]["location_picker"]
-
-        if selected:
-            point = selected[0]
-
-            return {
-                "latitude": float(point["latitude"]),
-                "longitude": float(point["longitude"]),
-            }
-
-    except (KeyError, TypeError, IndexError, ValueError):
-        pass
-
-    return None
-
-
 # ---------------------------------------------------------------------
 # MAP BUILDER
 # ---------------------------------------------------------------------
@@ -118,43 +65,20 @@ def build_deck(
     search_lon=None,
     radius=DEFAULT_RADIUS,
     results=None,
-    picker=False,
 ):
     """
     Build the Proximity map.
 
-    Unlike the Severity page, this map intentionally displays individual
-    incident points instead of aggregated hexagons.
+    Displays:
+    - One blue marker for the selected search location
+    - A blue circle representing the search radius
+    - Individual red incident markers
 
-    The basemap, Dallas center, zoom, and pitch match Severity.
+    Uses the same Dallas center, zoom, pitch, and default basemap
+    as the Severity page.
     """
 
     layers = []
-
-    # -------------------------------------------------------------
-    # Selectable location grid
-    # -------------------------------------------------------------
-
-    if picker:
-        grid = get_location_grid()
-
-        picker_layer = pdk.Layer(
-            "ScatterplotLayer",
-            data=grid,
-            id="location_picker",
-            get_position=["longitude", "latitude"],
-            get_radius=45,
-            radius_units="meters",
-            get_fill_color=[40, 120, 220, 100],
-            get_line_color=[20, 80, 180, 180],
-            line_width_min_pixels=1,
-            stroked=True,
-            filled=True,
-            pickable=True,
-            auto_highlight=True,
-        )
-
-        layers.append(picker_layer)
 
     # -------------------------------------------------------------
     # Search radius
@@ -184,32 +108,32 @@ def build_deck(
         layers.append(radius_layer)
 
         # ---------------------------------------------------------
-        # Search center marker
+        # Single search-location marker
         # ---------------------------------------------------------
 
-        center_data = pd.DataFrame({
+        location_data = pd.DataFrame({
             "latitude": [search_lat],
             "longitude": [search_lon],
         })
 
-        center_layer = pdk.Layer(
+        location_layer = pdk.Layer(
             "ScatterplotLayer",
-            data=center_data,
+            data=location_data,
             get_position=["longitude", "latitude"],
             get_radius=100,
             radius_units="meters",
             get_fill_color=[0, 80, 220, 255],
             get_line_color=[255, 255, 255, 255],
-            line_width_min_pixels=2,
+            line_width_min_pixels=3,
             stroked=True,
             filled=True,
             pickable=True,
         )
 
-        layers.append(center_layer)
+        layers.append(location_layer)
 
     # -------------------------------------------------------------
-    # Individual incident points
+    # Individual incident markers
     # -------------------------------------------------------------
 
     if results is not None and not results.empty:
@@ -243,7 +167,7 @@ def build_deck(
         layers.append(incident_layer)
 
     # -------------------------------------------------------------
-    # View state — same as Severity page
+    # View state — matches Severity page
     # -------------------------------------------------------------
 
     view_state = pdk.ViewState(
@@ -254,8 +178,6 @@ def build_deck(
         bearing=0,
     )
 
-    # Intentionally omit map_style so PyDeck uses the same default
-    # basemap behavior as the Severity page.
     return pdk.Deck(
         layers=layers,
         initial_view_state=view_state,
@@ -428,7 +350,7 @@ def render(df):
 
     st.markdown(
         """
-        Select a location on the Dallas map, choose a search radius,
+        Select a location in Dallas, choose a search radius,
         and identify reported incidents within that area.
         """
     )
@@ -473,68 +395,64 @@ def render(df):
     )
 
     if df.empty:
-        st.warning("No incidents with valid dates and coordinates.")
+        st.warning(
+            "No incidents with valid dates and coordinates."
+        )
         return
 
     # -------------------------------------------------------------
     # Session state
     # -------------------------------------------------------------
 
-    if "proximity_location" not in st.session_state:
-        st.session_state["proximity_location"] = None
+    if "proximity_latitude" not in st.session_state:
+        st.session_state["proximity_latitude"] = DALLAS["latitude"]
+
+    if "proximity_longitude" not in st.session_state:
+        st.session_state["proximity_longitude"] = DALLAS["longitude"]
 
     if "proximity_results" not in st.session_state:
         st.session_state["proximity_results"] = None
-
-    if "proximity_radius" not in st.session_state:
-        st.session_state["proximity_radius"] = DEFAULT_RADIUS
 
     if "proximity_search_settings" not in st.session_state:
         st.session_state["proximity_search_settings"] = None
 
     # -------------------------------------------------------------
-    # Location selection map
+    # Select search location
     # -------------------------------------------------------------
 
     st.subheader("1. Select Search Location")
 
     st.caption(
-        "Select one of the blue points on the map to choose "
-        "the center of your proximity search."
+        "Move the location marker by adjusting its latitude "
+        "and longitude below. The blue circle shows your search radius."
     )
 
-    picker_deck = build_deck(
-        picker=True,
-    )
+    location_col1, location_col2 = st.columns(2)
 
-    selection = st.pydeck_chart(
-        picker_deck,
-        height=620,
-        use_container_width=True,
-        on_select="rerun",
-        selection_mode="single-object",
-        key="proximity_location_map",
-    )
-
-    selected_location = get_selected_map_location(selection)
-
-    if selected_location is not None:
-        st.session_state["proximity_location"] = selected_location
-        st.session_state["proximity_results"] = None
-        st.session_state["proximity_search_settings"] = None
-
-    location = st.session_state["proximity_location"]
-
-    if location is not None:
-        st.success(
-            "Search location selected: "
-            f"{location['latitude']:.5f}, "
-            f"{location['longitude']:.5f}"
+    with location_col1:
+        search_lat = st.slider(
+            "Latitude",
+            min_value=LAT_MIN,
+            max_value=LAT_MAX,
+            value=float(st.session_state["proximity_latitude"]),
+            step=0.001,
+            format="%.3f",
+            key="proximity_latitude_slider",
         )
-    else:
-        st.info(
-            "Choose a blue point on the map to set your search location."
+
+    with location_col2:
+        search_lon = st.slider(
+            "Longitude",
+            min_value=LON_MIN,
+            max_value=LON_MAX,
+            value=float(st.session_state["proximity_longitude"]),
+            step=0.001,
+            format="%.3f",
+            key="proximity_longitude_slider",
         )
+
+    st.session_state["proximity_latitude"] = search_lat
+    st.session_state["proximity_longitude"] = search_lon
 
     # -------------------------------------------------------------
     # Search parameters
@@ -562,7 +480,11 @@ def render(df):
     if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
         start_date, end_date = date_range
     else:
-        start_date = date_range[0] if isinstance(date_range, (tuple, list)) else date_range
+        start_date = (
+            date_range[0]
+            if isinstance(date_range, (tuple, list))
+            else date_range
+        )
         end_date = start_date
 
     col1, col2 = st.columns(2)
@@ -572,7 +494,7 @@ def render(df):
             "Search radius (miles)",
             min_value=0.25,
             max_value=5.0,
-            value=float(st.session_state["proximity_radius"]),
+            value=1.0,
             step=0.25,
             key="proximity_radius_slider",
         )
@@ -605,6 +527,28 @@ def render(df):
     )
 
     # -------------------------------------------------------------
+    # Location preview map
+    # -------------------------------------------------------------
+
+    st.markdown("#### Search Location Preview")
+
+    preview_deck = build_deck(
+        search_lat=search_lat,
+        search_lon=search_lon,
+        radius=radius,
+    )
+
+    st.pydeck_chart(
+        preview_deck,
+        height=520,
+        use_container_width=True,
+    )
+
+    st.caption(
+        f"Selected location: {search_lat:.3f}, {search_lon:.3f}"
+    )
+
+    # -------------------------------------------------------------
     # Run search
     # -------------------------------------------------------------
 
@@ -612,15 +556,14 @@ def render(df):
         "Search Nearby Incidents",
         type="primary",
         use_container_width=True,
-        disabled=location is None,
     ):
 
         with st.spinner("Searching for nearby incidents..."):
 
             results = search_nearby(
                 df=df,
-                search_lat=location["latitude"],
-                search_lon=location["longitude"],
+                search_lat=search_lat,
+                search_lon=search_lon,
                 radius=radius,
                 start_date=start_date,
                 end_date=end_date,
@@ -633,8 +576,6 @@ def render(df):
 
             st.session_state["proximity_results"] = results
 
-            st.session_state["proximity_radius"] = radius
-
             st.session_state["proximity_search_settings"] = {
                 "start_date": start_date,
                 "end_date": end_date,
@@ -642,8 +583,8 @@ def render(df):
                 "end_hour": end_hour,
                 "radius": radius,
                 "nibrs_categories": nibrs_categories,
-                "latitude": location["latitude"],
-                "longitude": location["longitude"],
+                "latitude": search_lat,
+                "longitude": search_lon,
             }
 
     # -------------------------------------------------------------
@@ -711,7 +652,8 @@ def render(df):
 
     st.caption(
         "Red markers represent individual incidents. "
-        "The blue circle represents your selected search radius."
+        "The blue marker is your selected search location, "
+        "and the blue circle represents the search radius."
     )
 
     results_deck = build_deck(
@@ -719,7 +661,6 @@ def render(df):
         search_lon=settings["longitude"],
         radius=settings["radius"],
         results=results,
-        picker=False,
     )
 
     st.pydeck_chart(
