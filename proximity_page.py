@@ -12,8 +12,11 @@ circle, and individual incident markers.
 import pandas as pd
 import streamlit as st
 
-from swiftmap import Map
-from swiftmap.streamlit import st_swiftmap
+import inspect
+import swiftmap
+
+st.write("SwiftMap version:", getattr(swiftmap, "__version__", "unknown"))
+st.write("add_circle signature:", inspect.signature(map_view.add_circle))
 
 from proximity import (
     search_nearby,
@@ -62,6 +65,7 @@ def get_filter_options(df, column):
 # MAP BUILDER
 # ---------------------------------------------------------------------
 
+
 def build_map(
     search_lat,
     search_lon,
@@ -70,31 +74,32 @@ def build_map(
     candidates=None,
 ):
     """
-    Build a Swiftmap map.
+    Build a SwiftMap map.
 
-    Blue marker:
-        Selected search location.
-
-    Red circle:
-        Search radius in meters.
-
-    Red markers:
-        Individual incidents.
+    Blue marker: Selected search location.
+    Red circle: Search radius.
+    Gray markers: Candidate incidents.
+    Red markers: Search-result incidents.
     """
 
-    map_view = Map(
-        center=[search_lon, search_lat],
+    # --------------------------------------------------
+    # 1. Initialize map
+    # --------------------------------------------------
+
+    map_view = swiftmap.Map(
+        center=[search_lat, search_lon],
         zoom=11,
-        height="540px",
     )
 
     # --------------------------------------------------
-    # 1. Search radius — RED
+    # 2. Search radius — RED CIRCLE
     # --------------------------------------------------
+
+    radius_meters = radius * 1609.34
 
     map_view.add_circle(
         center=[search_lat, search_lon],
-        radius=float(radius) * 1609.34,
+        radius=radius_meters,
         name="Search Radius",
         color="#cc2222",
         fill_color="#e53935",
@@ -103,7 +108,7 @@ def build_map(
     )
 
     # --------------------------------------------------
-    # 2. Candidate incident locations (preview map)
+    # 3. Candidate incident locations
     # --------------------------------------------------
 
     if candidates is not None and not candidates.empty:
@@ -126,7 +131,7 @@ def build_map(
         )
 
     # --------------------------------------------------
-    # 3. Individual search-result incidents
+    # 4. Individual search-result incidents
     # --------------------------------------------------
 
     if results is not None and not results.empty:
@@ -149,7 +154,7 @@ def build_map(
         )
 
     # --------------------------------------------------
-    # 4. Selected search location — BLUE
+    # 5. Selected search location — BLUE
     # --------------------------------------------------
 
     selected_location = pd.DataFrame([{
@@ -165,6 +170,7 @@ def build_map(
     )
 
     return map_view
+
 
 
 # ---------------------------------------------------------------------
