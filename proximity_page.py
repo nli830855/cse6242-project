@@ -60,7 +60,6 @@ def get_filter_options(df, column):
 # MAP BUILDER
 # ---------------------------------------------------------------------
 
-
 def build_deck(
     search_lat=None,
     search_lon=None,
@@ -83,7 +82,9 @@ def build_deck(
     # --------------------------------------------------
     # 1. Search radius
     # --------------------------------------------------
+
     if search_lat is not None and search_lon is not None:
+
         radius_layer = pdk.Layer(
             "ScatterplotLayer",
             data=pd.DataFrame([{
@@ -101,17 +102,21 @@ def build_deck(
             filled=True,
             pickable=False,
         )
+
         layers.append(radius_layer)
 
     # --------------------------------------------------
     # 2. Individual incident points
     # --------------------------------------------------
+
     if results is not None and not results.empty:
+
         incident_points = results.dropna(
             subset=["lat", "lon"]
         ).copy()
 
         if len(incident_points) > MAX_MAP_INCIDENTS:
+
             incident_points = incident_points.sample(
                 MAX_MAP_INCIDENTS,
                 random_state=42,
@@ -130,19 +135,23 @@ def build_deck(
             filled=True,
             pickable=True,
         )
+
         layers.append(incident_layer)
 
     # --------------------------------------------------
     # 3. Selectable candidate locations (preview map)
     # --------------------------------------------------
+
     if candidates is not None and not candidates.empty:
+
         candidate_points = candidates.dropna(
             subset=["lat", "lon"]
         ).copy()
 
-        if len(candidate_points) > 5000:
+        if len(candidate_points) > MAX_SELECTABLE_POINTS:
+
             candidate_points = candidate_points.sample(
-                5000,
+                MAX_SELECTABLE_POINTS,
                 random_state=42,
             )
 
@@ -161,12 +170,15 @@ def build_deck(
             pickable=True,
             auto_highlight=True,
         )
+
         layers.append(candidate_layer)
 
     # --------------------------------------------------
     # 4. Selected search location
     # --------------------------------------------------
+
     if search_lat is not None and search_lon is not None:
+
         search_marker = pdk.Layer(
             "ScatterplotLayer",
             data=pd.DataFrame([{
@@ -183,11 +195,13 @@ def build_deck(
             filled=True,
             pickable=True,
         )
+
         layers.append(search_marker)
 
     # --------------------------------------------------
     # 5. Dallas map styling (matching Severity)
     # --------------------------------------------------
+
     return pdk.Deck(
         layers=layers,
         initial_view_state=pdk.ViewState(
@@ -195,7 +209,6 @@ def build_deck(
             zoom=10,
             pitch=45,
         ),
-        map_style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
         tooltip={
             "text": "Latitude: {lat}\nLongitude: {lon}"
         },
@@ -213,6 +226,7 @@ def update_location_from_map(map_event):
     """
 
     try:
+
         selection = map_event.selection
         objects = selection.get("objects", {})
         selected_points = objects.get("search_candidates", [])
@@ -225,15 +239,17 @@ def update_location_from_map(map_event):
         latitude = float(selected["lat"])
         longitude = float(selected["lon"])
 
-        if LAT_MIN <= latitude <= LAT_MAX:
-            if LON_MIN <= longitude <= LON_MAX:
+        if (
+            LAT_MIN <= latitude <= LAT_MAX
+            and LON_MIN <= longitude <= LON_MAX
+        ):
 
-                st.session_state["proximity_latitude"] = latitude
-                st.session_state["proximity_longitude"] = longitude
+            st.session_state["proximity_latitude"] = latitude
+            st.session_state["proximity_longitude"] = longitude
 
-                # Update slider values before those widgets are created.
-                st.session_state["proximity_latitude_slider"] = latitude
-                st.session_state["proximity_longitude_slider"] = longitude
+            # Update slider values before those widgets are created.
+            st.session_state["proximity_latitude_slider"] = latitude
+            st.session_state["proximity_longitude_slider"] = longitude
 
     except (AttributeError, KeyError, TypeError, ValueError):
         pass
@@ -295,10 +311,12 @@ def display_temporal_charts(results):
             st.markdown("#### Incidents by Hour")
 
             hour_data = by_hour.copy()
+
             hour_data["hour"] = pd.to_numeric(
                 hour_data["hour"],
                 errors="coerce",
             )
+
             hour_data = hour_data.dropna(
                 subset=["hour"]
             ).sort_values("hour")
@@ -333,6 +351,7 @@ def display_temporal_charts(results):
             day_data = by_day.copy()
 
             if "day" in day_data.columns:
+
                 day_data["day"] = pd.Categorical(
                     day_data["day"],
                     categories=day_order,
@@ -401,9 +420,11 @@ def render(df):
     ]
 
     if missing_columns:
+
         st.error(
             f"Missing required columns: {missing_columns}"
         )
+
         return
 
     df = df.copy()
@@ -433,9 +454,11 @@ def render(df):
     ]
 
     if df.empty:
+
         st.warning(
             "No incidents with valid Dallas coordinates and dates."
         )
+
         return
 
     # -------------------------------------------------------------
@@ -451,6 +474,7 @@ def render(df):
     }
 
     for key, value in defaults.items():
+
         if key not in st.session_state:
             st.session_state[key] = value
 
@@ -466,11 +490,27 @@ def render(df):
         "shows your search radius."
     )
 
+    # Use the latest slider values if they already exist.
+    preview_lat = st.session_state.get(
+        "proximity_latitude_slider",
+        st.session_state["proximity_latitude"],
+    )
+
+    preview_lon = st.session_state.get(
+        "proximity_longitude_slider",
+        st.session_state["proximity_longitude"],
+    )
+
+    preview_radius = st.session_state.get(
+        "proximity_radius_slider",
+        st.session_state["proximity_radius"],
+    )
+
     preview_deck = build_deck(
-        search_lat=st.session_state["proximity_latitude"],
-        search_lon=st.session_state["proximity_longitude"],
-        radius=st.session_state["proximity_radius"],
-        selectable_points=df,
+        search_lat=preview_lat,
+        search_lon=preview_lon,
+        radius=preview_radius,
+        candidates=df,
     )
 
     map_event = st.pydeck_chart(
@@ -499,7 +539,12 @@ def render(df):
             "Latitude",
             min_value=LAT_MIN,
             max_value=LAT_MAX,
-            value=float(st.session_state["proximity_latitude"]),
+            value=float(
+                st.session_state.get(
+                    "proximity_latitude_slider",
+                    st.session_state["proximity_latitude"],
+                )
+            ),
             step=0.001,
             format="%.3f",
             key="proximity_latitude_slider",
@@ -511,7 +556,12 @@ def render(df):
             "Longitude",
             min_value=LON_MIN,
             max_value=LON_MAX,
-            value=float(st.session_state["proximity_longitude"]),
+            value=float(
+                st.session_state.get(
+                    "proximity_longitude_slider",
+                    st.session_state["proximity_longitude"],
+                )
+            ),
             step=0.001,
             format="%.3f",
             key="proximity_longitude_slider",
@@ -548,11 +598,16 @@ def render(df):
     )
 
     if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
+
         start_date, end_date = date_range
+
     elif isinstance(date_range, (tuple, list)):
+
         start_date = date_range[0]
         end_date = date_range[0]
+
     else:
+
         start_date = date_range
         end_date = date_range
 
@@ -564,7 +619,12 @@ def render(df):
             "Search radius (miles)",
             min_value=0.25,
             max_value=5.0,
-            value=float(st.session_state["proximity_radius"]),
+            value=float(
+                st.session_state.get(
+                    "proximity_radius_slider",
+                    st.session_state["proximity_radius"],
+                )
+            ),
             step=0.25,
             key="proximity_radius_slider",
         )
@@ -603,7 +663,10 @@ def render(df):
         "NIBRS category",
         options=nibrs_options,
         key="proximity_nibrs_filter",
-        help="Select one or more NIBRS categories to include. Leave blank to include all categories.",
+        help=(
+            "Select one or more NIBRS categories to include. "
+            "Leave blank to include all categories."
+        ),
     )
 
     # -------------------------------------------------------------
@@ -670,6 +733,7 @@ def render(df):
             "No incidents found within the selected radius "
             "and search criteria."
         )
+
         return
 
     # -------------------------------------------------------------
@@ -679,18 +743,21 @@ def render(df):
     metric1, metric2, metric3 = st.columns(3)
 
     with metric1:
+
         st.metric(
             "Total Incidents",
             f"{len(results):,}",
         )
 
     with metric2:
+
         st.metric(
             "Search Radius",
             f"{settings['radius']:.2f} miles",
         )
 
     with metric3:
+
         st.metric(
             "NIBRS Categories",
             len(settings["nibrs_categories"])
@@ -731,6 +798,7 @@ def render(df):
     )
 
     if len(results) > MAX_MAP_INCIDENTS:
+
         st.caption(
             f"Showing a sample of {MAX_MAP_INCIDENTS:,} incidents "
             f"on the map for performance. All {len(results):,} "
