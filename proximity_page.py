@@ -5,18 +5,15 @@ Proximity page.
 Called from app.py with the full incidents dataframe:
     proximity_page.render(df)
 
-Uses Swiftmap for click-anywhere map selection, a red radius
+Uses SwiftMap for click-anywhere map selection, a red radius
 circle, and individual incident markers.
 """
 
 import pandas as pd
 import streamlit as st
 
-import inspect
-import swiftmap
-
-st.write("SwiftMap version:", getattr(swiftmap, "__version__", "unknown"))
-st.write("add_circle signature:", inspect.signature(map_view.add_circle))
+from swiftmap import Map
+from swiftmap.streamlit import st_swiftmap
 
 from proximity import (
     search_nearby,
@@ -65,7 +62,6 @@ def get_filter_options(df, column):
 # MAP BUILDER
 # ---------------------------------------------------------------------
 
-
 def build_map(
     search_lat,
     search_lon,
@@ -86,9 +82,10 @@ def build_map(
     # 1. Initialize map
     # --------------------------------------------------
 
-    map_view = swiftmap.Map(
+    map_view = Map(
         center=[search_lat, search_lon],
         zoom=11,
+        height="540px",
     )
 
     # --------------------------------------------------
@@ -118,6 +115,7 @@ def build_map(
         ).copy()
 
         if len(candidate_points) > MAX_SELECTABLE_POINTS:
+
             candidate_points = candidate_points.sample(
                 MAX_SELECTABLE_POINTS,
                 random_state=42,
@@ -141,6 +139,7 @@ def build_map(
         ).copy()
 
         if len(incident_points) > MAX_MAP_INCIDENTS:
+
             incident_points = incident_points.sample(
                 MAX_MAP_INCIDENTS,
                 random_state=42,
@@ -172,36 +171,55 @@ def build_map(
     return map_view
 
 
-
 # ---------------------------------------------------------------------
 # MAP CLICK HANDLER
 # ---------------------------------------------------------------------
 
-def update_location_from_map(map_view):
+def update_location_from_map(map_events):
     """
-    Read the coordinates from the most recent map click.
+    Read the coordinates returned by st_swiftmap.
 
-    Swiftmap reports clicked_latlng as [latitude, longitude].
+    SwiftMap returns clicked_latlng as:
+        [latitude, longitude]
     """
+
+    if not isinstance(map_events, dict):
+        return False
+
+    clicked = map_events.get("clicked_latlng")
+
+    if clicked is None:
+        return False
 
     try:
-        clicked = map_view.clicked_latlng
-
-        if clicked is None:
-            return
 
         latitude = float(clicked[0])
         longitude = float(clicked[1])
 
-        if (
-            LAT_MIN <= latitude <= LAT_MAX
-            and LON_MIN <= longitude <= LON_MAX
-        ):
-            st.session_state["proximity_latitude"] = latitude
-            st.session_state["proximity_longitude"] = longitude
+    except (IndexError, TypeError, ValueError):
+        return False
 
-    except (AttributeError, IndexError, TypeError, ValueError):
-        pass
+    # Keep the search location inside the Dallas map bounds.
+    if not (
+        LAT_MIN <= latitude <= LAT_MAX
+        and LON_MIN <= longitude <= LON_MAX
+    ):
+        return False
+
+    old_latitude = st.session_state["proximity_latitude"]
+    old_longitude = st.session_state["proximity_longitude"]
+
+    # Avoid unnecessary reruns when the location has not changed.
+    if (
+        abs(latitude - old_latitude) < 0.000001
+        and abs(longitude - old_longitude) < 0.000001
+    ):
+        return False
+
+    st.session_state["proximity_latitude"] = latitude
+    st.session_state["proximity_longitude"] = longitude
+
+    return True
 
 
 # ---------------------------------------------------------------------
@@ -370,9 +388,11 @@ def render(df):
     ]
 
     if missing_columns:
+
         st.error(
             f"Missing required columns: {missing_columns}"
         )
+
         return
 
     df = df.copy()
@@ -402,9 +422,11 @@ def render(df):
     ]
 
     if df.empty:
+
         st.warning(
             "No incidents with valid Dallas coordinates and dates."
         )
+
         return
 
     # -------------------------------------------------------------
@@ -414,12 +436,13 @@ def render(df):
     defaults = {
         "proximity_latitude": DALLAS["latitude"],
         "proximity_longitude": DALLAS["longitude"],
-        "proximity_radius": DEFAULT_RADIUS,
+        "proximity_radius_slider": DEFAULT_RADIUS,
         "proximity_results": None,
         "proximity_search_settings": None,
     }
 
     for key, value in defaults.items():
+
         if key not in st.session_state:
             st.session_state[key] = value
 
@@ -431,7 +454,8 @@ def render(df):
 
     st.caption(
         "Click anywhere on the map to move the blue search marker. "
-        "The red circle shows your search radius."
+        "The red circle shows your search radius. "
+        "You do not need to click an existing incident."
     )
 
     search_lat = float(
@@ -443,7 +467,7 @@ def render(df):
     )
 
     preview_radius = float(
-        st.session_state["proximity_radius"]
+        st.session_state["proximity_radius_slider"]
     )
 
     preview_map = build_map(
@@ -453,13 +477,16 @@ def render(df):
         candidates=df,
     )
 
-    st_swiftmap(
+    map_events = st_swiftmap(
         preview_map,
         key="proximity_location_map",
     )
 
-    # Read any newly selected map location.
-    update_location_from_map(preview_map)
+    # Update the selected location when the map is clicked.
+    location_changed = update_location_from_map(map_events)
+
+    if location_changed:
+        st.rerun()
 
     search_lat = float(
         st.session_state["proximity_latitude"]
@@ -498,13 +525,16 @@ def render(df):
     )
 
     if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
+
         start_date, end_date = date_range
 
     elif isinstance(date_range, (tuple, list)):
+
         start_date = date_range[0]
         end_date = date_range[0]
 
     else:
+
         start_date = date_range
         end_date = date_range
 
@@ -516,11 +546,10 @@ def render(df):
             "Search radius (miles)",
             min_value=0.25,
             max_value=5.0,
-            value=float(
-                st.session_state["proximity_radius"]
-            ),
+            min_value=None if False else 0.25,
+            max_value=5.0,
             step=0.25,
-            key="proximity_radius",
+            key="proximity_radius_slider",
         )
 
     with col2:
@@ -533,11 +562,11 @@ def render(df):
             key="proximity_time_range",
         )
 
-    st.session_state["proximity_radius"] = radius
-
     # -------------------------------------------------------------
     # 3. CRIME FILTERS — NIBRS ONLY
     # -------------------------------------------------------------
+
+    st.session_state["proximity_radius_slider"] = radius
 
     st.divider()
     st.subheader("3. Crime Filters")
@@ -548,6 +577,7 @@ def render(df):
     )
 
     if not nibrs_options:
+
         st.warning(
             "No NIBRS categories were found in the dataset."
         )
@@ -621,10 +651,12 @@ def render(df):
     st.subheader("4. Search Results")
 
     if results.empty:
+
         st.warning(
             "No incidents found within the selected radius "
             "and search criteria."
         )
+
         return
 
     # -------------------------------------------------------------
@@ -634,18 +666,21 @@ def render(df):
     metric1, metric2, metric3 = st.columns(3)
 
     with metric1:
+
         st.metric(
             "Total Incidents",
             f"{len(results):,}",
         )
 
     with metric2:
+
         st.metric(
             "Search Radius",
             f"{settings['radius']:.2f} miles",
         )
 
     with metric3:
+
         st.metric(
             "NIBRS Categories",
             len(settings["nibrs_categories"])
@@ -685,6 +720,7 @@ def render(df):
     )
 
     if len(results) > MAX_MAP_INCIDENTS:
+
         st.caption(
             f"Showing a sample of {MAX_MAP_INCIDENTS:,} incidents "
             f"on the map for performance. All {len(results):,} "
