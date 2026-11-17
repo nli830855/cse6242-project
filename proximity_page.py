@@ -399,22 +399,7 @@ def render(df):
     # 3. RESULTS MAP
     # --------------------------------------------------------------
 
-    st.subheader("3. Incidents Within Search Radius")
-
-    if results.empty:
-        st.info("No incidents matched the selected search criteria.")
-    else:
-        render_results_map(
-            results=results,
-            search_lat=search_lat,
-            search_lon=search_lon,
-            radius=radius,
-        )
-
-    # --------------------------------------------------------------
-    # 4. SEARCH
-    # --------------------------------------------------------------
-
+    # Run the proximity search before displaying results.
     results = search_nearby(
         df=data,
         search_lat=search_lat,
@@ -432,6 +417,24 @@ def render(df):
     if results is None:
         results = pd.DataFrame()
 
+    st.subheader("3. Incidents Within Search Radius")
+
+    if results.empty:
+        st.info("No incidents matched the selected search criteria.")
+    else:
+        render_results_map(
+            results=results,
+            search_lat=search_lat,
+            search_lon=search_lon,
+            radius=radius,
+        )
+
+    # --------------------------------------------------------------
+    # 4. SEARCH
+    # --------------------------------------------------------------
+
+    # Search is performed above so results are available for the map.
+
     # --------------------------------------------------------------
     # 4. SUMMARY METRICS
     # --------------------------------------------------------------
@@ -441,7 +444,7 @@ def render(df):
 
     total = len(results)
 
-    if total > 0:
+    if total > 0 and "distance_miles" in results.columns:
         avg_distance = results["distance_miles"].mean()
         closest_distance = results["distance_miles"].min()
     else:
