@@ -95,7 +95,7 @@ def build_map(
     radius_meters = radius * 1609.34
 
     map_view.add_circle(
-        center=[search_lat, search_lon],
+        location=[search_lat, search_lon],
         radius=radius_meters,
         name="Search Radius",
         color="#cc2222",
