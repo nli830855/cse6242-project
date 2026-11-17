@@ -330,10 +330,10 @@ def render(df):
     )
 
     # --------------------------------------------------------------
-    # 3. FILTERS
+    # 2. FILTERS
     # --------------------------------------------------------------
 
-    st.subheader("3. Filter Search Results")
+    st.subheader("2. Filter Search Results")
 
     if "date" not in data.columns:
         st.error("The incidents dataframe must contain a date column.")
@@ -396,7 +396,7 @@ def render(df):
     )
 
     # --------------------------------------------------------------
-    # 4. SEARCH
+    # 3. SEARCH
     # --------------------------------------------------------------
 
     results = search_nearby(
@@ -417,11 +417,11 @@ def render(df):
         results = pd.DataFrame()
 
     # --------------------------------------------------------------
-    # 5. SUMMARY METRICS
+    # 3. SUMMARY METRICS
     # --------------------------------------------------------------
 
     st.divider()
-    st.subheader("4. Search Results")
+    st.subheader("3. Search Results")
 
     total = len(results)
 
@@ -439,7 +439,7 @@ def render(df):
     m3.metric("Closest Incident", f"{closest_distance:.2f} mi")
 
     # --------------------------------------------------------------
-    # 6. RESULTS MAP
+    # 4. RESULTS MAP
     # --------------------------------------------------------------
 
     st.subheader("5. Incidents Within Search Radius")
@@ -455,12 +455,12 @@ def render(df):
         )
 
     # --------------------------------------------------------------
-    # 7. CRIME BREAKDOWN
+    # 5. CRIME BREAKDOWN
     # --------------------------------------------------------------
 
     if not results.empty:
 
-        st.subheader("6. Crime Breakdown")
+        st.subheader("4. Crime Breakdown")
 
         if "nibrs_category" in results.columns:
             crime_counts = (
