@@ -5,6 +5,7 @@ import time
 
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import pydeck as pdk
 import streamlit as st
 import altair as alt
@@ -15,6 +16,7 @@ DALLAS = dict(latitude=32.80, longitude=-96.78)
 # low -> high severity (same ramp as app.py)
 RAMP = np.array([[255, 255, 178], [254, 217, 118], [254, 178, 76], [253, 141, 60], [240, 59, 32], [189, 0, 38]])
 MAX_HEIGHT_M = 3000  # tallest hexagon
+DIVISION_EXCLUDE = {"Unknown"}
 
 # Flat-earth projection around Dallas; accurate enough at city scale
 M_PER_DEG_LAT = 111_320.0
@@ -59,14 +61,15 @@ def hex_bins(df: pd.DataFrame, radius_m: float) -> pd.DataFrame:
     return bins
 
 
-def build_deck(hexes: pd.DataFrame, lo: float, hi: float, max_count: int) -> pdk.Deck:
-    """Color = average severity, stretched over [lo, hi]. Height = count / max_count."""
-    if hi > lo:
-        t = ((hexes["avg_severity"] - lo) / (hi - lo)).clip(0, 1).to_numpy()
-    else:
-        t = np.full(len(hexes), 0.5)
-    stops = np.linspace(0, 1, len(RAMP))
-    rgb = np.column_stack([np.interp(t, stops, RAMP[:, c]) for c in range(3)]).round().astype(int)
+def color_stops(avgs: pd.Series) -> np.ndarray:
+    """Quantile breaks so each ramp color covers about the same number of hexagons."""
+    return np.quantile(avgs.to_numpy(), np.linspace(0, 1, len(RAMP)))
+
+
+def build_deck(hexes: pd.DataFrame, stops: np.ndarray, max_count: int) -> pdk.Deck:
+    """Color = average severity against quantile stops. Height = count / max_count."""
+    avg = hexes["avg_severity"].to_numpy()
+    rgb = np.column_stack([np.interp(avg, stops, RAMP[:, c]) for c in range(3)]).round().astype(int)
     hexes = hexes.assign(
         color=[list(c) + [200] for c in rgb.tolist()],
         elevation=hexes["count"] / max_count * MAX_HEIGHT_M,
@@ -86,6 +89,63 @@ def build_deck(hexes: pd.DataFrame, lo: float, hi: float, max_count: int) -> pdk
         initial_view_state=pdk.ViewState(**DALLAS, zoom=10, pitch=45),
         tooltip={"text": "{count} incidents\nAvg severity {avg_label}"},
     )
+
+
+def legend(stops: np.ndarray) -> None:
+    st.markdown(
+        "<small>Height = number of incidents in the hexagon. "
+        f"Color = average severity ranked against other hexagons, yellow = lowest ({stops[0]:.2f}) "
+        f"to dark red = highest ({stops[-1]:.2f}). Each color covers about the same number of hexagons.</small>",
+        unsafe_allow_html=True,
+    )
+
+
+def division_stats(df: pd.DataFrame, divisions: list[str]) -> pd.DataFrame:
+    """Incident count and avg severity per division, in a fixed division order."""
+    stats = (
+        df[df["division"].isin(divisions)]
+        .groupby("division", observed=True)["severity"]
+        .agg(count="size", avg="mean")
+    )
+    stats.index = stats.index.astype(str)
+    stats = stats.reindex(divisions)
+    stats["count"] = stats["count"].fillna(0)
+    return stats
+
+
+def radar_ranges(all_stats) -> dict[str, tuple[float, float]]:
+    """Min/max of each metric across every frame, so shapes are comparable month to month."""
+    combined = pd.concat(list(all_stats))
+    return {col: (float(combined[col].min()), float(combined[col].max())) for col in ["count", "avg"]}
+
+
+def scale(s: pd.Series, lo: float, hi: float) -> pd.Series:
+    if hi <= lo:
+        return pd.Series(0.5, index=s.index)
+    return ((s - lo) / (hi - lo)).clip(0, 1).fillna(0)
+
+
+def build_radar(stats: pd.DataFrame, ranges: dict[str, tuple[float, float]]) -> go.Figure:
+    theta = list(stats.index) + [stats.index[0]]
+    fig = go.Figure()
+    for col, name, fmt in [("count", "Incidents", ",.0f"), ("avg", "Avg severity", ".2f")]:
+        r = scale(stats[col], *ranges[col])
+        raw = stats[col]
+        fig.add_trace(go.Scatterpolar(
+            r=list(r) + [r.iloc[0]],
+            theta=theta,
+            name=name,
+            fill="toself",
+            customdata=list(raw) + [raw.iloc[0]],
+            hovertemplate=f"%{{theta}}<br>{name}: %{{customdata:{fmt}}}<extra></extra>",
+        ))
+    fig.update_layout(
+        polar=dict(radialaxis=dict(range=[0, 1], showticklabels=False)),
+        height=450,
+        margin=dict(t=30, b=30, l=60, r=60),
+        legend=dict(orientation="h", y=-0.1),
+    )
+    return fig
 
 
 def monthly_chart(series: pd.Series, y_title: str, value_format: str) -> alt.Chart:
@@ -117,6 +177,7 @@ def render(view: pd.DataFrame) -> None:
     sev = add_severity(view)
     flags = FLAG_NAMES
     month = sev["date"].dt.strftime("%Y-%m")
+    divisions = sorted(d for d in sev["division"].astype(str).unique() if d not in DIVISION_EXCLUDE)
 
     c1, c2 = st.columns(2)
     c1.metric("Avg severity (0-10)", f"{sev['severity'].mean():.2f}")
@@ -127,9 +188,6 @@ def render(view: pd.DataFrame) -> None:
     min_count = t2.slider("Min incidents per hexagon", 1, 50, 5)
     mode = t3.radio("Time", ["Whole period", "Month by month"], horizontal=True)
 
-    # Color scale runs from the lowest to highest score in the filtered data
-    lo, hi = float(sev["severity"].min()), float(sev["severity"].max())
-
     def bins_for(df: pd.DataFrame) -> pd.DataFrame:
         if df.empty:
             return pd.DataFrame()
@@ -138,15 +196,24 @@ def render(view: pd.DataFrame) -> None:
 
     if mode == "Whole period":
         hexes = bins_for(sev)
+        stats = division_stats(sev, divisions)
         if hexes.empty:
             st.info("No hexagons match. Try a lower minimum or a larger radius.")
         else:
-            st.pydeck_chart(build_deck(hexes, lo, hi, hexes["count"].max()), height=620)
+            stops = color_stops(hexes["avg_severity"])
+            st.pydeck_chart(build_deck(hexes, stops, hexes["count"].max()), height=620)
+            legend(stops)
+        st.markdown("##### Incidents vs severity by division")
+        st.plotly_chart(build_radar(stats, radar_ranges([stats])), use_container_width=True, key="radar_all")
     else:
         months = sorted(month.unique())
         frames = {m: bins_for(sev[month == m]) for m in months}
-        # one height scale for every month, so taller really means more incidents
+        stats = {m: division_stats(sev[month == m], divisions) for m in months}
+        ranges = radar_ranges(stats.values())
+        # one height scale and one color scale for every month
         max_count = max((f["count"].max() for f in frames.values() if not f.empty), default=1)
+        nonempty = [f["avg_severity"] for f in frames.values() if not f.empty]
+        stops = color_stops(pd.concat(nonempty)) if nonempty else None
 
         p1, p2 = st.columns([1, 3])
         play = p1.button("▶ Play")
@@ -160,7 +227,9 @@ def render(view: pd.DataFrame) -> None:
                 if frames[m].empty:
                     st.info("No hexagons match this month.")
                 else:
-                    st.pydeck_chart(build_deck(frames[m], lo, hi, max_count), height=620)
+                    st.pydeck_chart(build_deck(frames[m], stops, max_count), height=620)
+                st.markdown("##### Incidents vs severity by division")
+                st.plotly_chart(build_radar(stats[m], ranges), use_container_width=True, key=f"radar_{m}")
 
         if play:
             for m in months:
@@ -169,11 +238,8 @@ def render(view: pd.DataFrame) -> None:
         else:
             show(pick)
 
-    st.markdown(
-        "<small>Height = number of incidents in the hexagon. "
-        f"Color = average severity, yellow = {lo:.2f} to dark red = {hi:.2f}.</small>",
-        unsafe_allow_html=True,
-    )
+        if stops is not None:
+            legend(stops)
 
     monthly = sev.groupby(month)["severity"].agg(["size", "mean"])
     monthly.columns = ["Incidents", "Avg severity"]
