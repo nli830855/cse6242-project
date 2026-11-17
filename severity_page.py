@@ -21,10 +21,10 @@ RAMP = np.array([[255, 255, 178], [254, 217, 118], [254, 178, 76], [253, 141, 60
 MAX_HEIGHT_M = 3000  # tallest hexagon
 DIVISION_EXCLUDE = {"Unknown"}
 
-# Weather radar map
+# Weather radar map (150/400/0.01 provided unclear splits, just all red)
 RADAR_CELL_M = 100    # grid cell size
 RADAR_SMOOTH_M = 150  # blur radius (gaussian sigma)
-RADAR_FLOOR = 0.05    # cells below 1% of the peak are not drawn
+RADAR_FLOOR = 0.025    # cells below 1% of the peak are not drawn
 RADAR_ALPHA = 170
 # NWS reflectivity style: green -> yellow -> red -> magenta
 RADAR_RAMP = np.array([
