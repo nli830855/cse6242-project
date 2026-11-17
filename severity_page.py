@@ -173,7 +173,9 @@ def radar_image(grid: np.ndarray, stops: np.ndarray) -> str:
 
 
 def build_radar_map(grid: np.ndarray, stops: np.ndarray, bounds: list[float]) -> pdk.Deck:
-    layer = pdk.Layer("BitmapLayer", data=None, image=radar_image(grid, stops), bounds=bounds)
+    # pdk.types.String stops pydeck from parsing the data URI as an expression
+    image = pdk.types.String(radar_image(grid, stops))
+    layer = pdk.Layer("BitmapLayer", data=None, image=image, bounds=bounds)
     return pdk.Deck(layers=[layer], initial_view_state=pdk.ViewState(**DALLAS, zoom=10, pitch=0))
 
 
