@@ -92,9 +92,11 @@ def build_deck(hexes: pd.DataFrame, stops: np.ndarray, max_count: int) -> pdk.De
 
 
 def legend(stops: np.ndarray) -> None:
+    lowest, highest = stops.min(), stops.max()
     st.markdown(
         "<small>Height = number of incidents in the hexagon. "
-        f"Color = average severity ranked against other hexagons, yellow = lowest ({stops.2f}) "        f"to dark red = highest ({stops[-1]:.2f}). Each color covers about the same number of hexagons.</small>",
+        f"Color = average severity ranked against other hexagons, yellow = lowest ({lowest:.2f}) "
+        f"to dark red = highest ({highest:.2f}). Each color covers about the same number of hexagons.</small>",
         unsafe_allow_html=True,
     )
 
