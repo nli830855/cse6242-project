@@ -21,7 +21,7 @@ RAMP = np.array([[255, 255, 178], [254, 217, 118], [254, 178, 76], [253, 141, 60
 MAX_HEIGHT_M = 3000  # tallest hexagon
 DIVISION_EXCLUDE = {"Unknown"}
 
-# group_weight from severity.py -> NIBRS group
+# group_weight from severity.py -> NIBRS group. Keys must match GROUP_WEIGHTS in severity.py.
 GROUP_LABELS = {3: "A", 2: "B", 1: "C"}
 GROUP_COLORS = ["#bd0026", "#fd8d3c", "#fed976"]
 
@@ -134,8 +134,8 @@ def radar_edges(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     return xe, ye
 
 
-def radar_bounds(xe: np.ndarray, ye: np.ndarray) -> list[float]:
-    """[west, south, east, north] in lon/lat for the BitmapLayer."""
+def radar_bounds(xe: np.ndarray, ye: np.ndarray) -> list:
+    # [west, south, east, north] in lon/lat for the BitmapLayer
     return [
         float(DALLAS["longitude"] + xe.min() / M_PER_DEG_LON),
         float(DALLAS["latitude"] + ye.min() / M_PER_DEG_LAT),
@@ -158,7 +158,7 @@ def radar_density(df: pd.DataFrame, xe, ye, bx, by) -> np.ndarray:
     return by @ h @ bx
 
 
-def radar_stops(grids: list[np.ndarray]) -> np.ndarray:
+def radar_stops(grids: list) -> np.ndarray:
     """Quantile breaks over drawn cells in every frame, so a color means the same thing each month."""
     floor = max(g.max() for g in grids) * RADAR_FLOOR
     drawn = np.concatenate([g[g >= floor] for g in grids])
@@ -176,7 +176,7 @@ def radar_image(grid: np.ndarray, stops: np.ndarray) -> str:
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-def build_radar_map(grid: np.ndarray, stops: np.ndarray, bounds: list[float]) -> pdk.Deck:
+def build_radar_map(grid: np.ndarray, stops: np.ndarray, bounds: list) -> pdk.Deck:
     image = pdk.types.String(radar_image(grid, stops))
     layer = pdk.Layer("BitmapLayer", data=None, image=image, bounds=bounds)
     return pdk.Deck(layers=[layer], initial_view_state=pdk.ViewState(**DALLAS, zoom=10, pitch=0))
@@ -192,17 +192,18 @@ def radar_legend(stops: np.ndarray) -> None:
         f'<div style="display:flex;justify-content:space-between;font-size:0.8em">{labels}</div>'
         f"<small>Severity points per km², blurred over about {RADAR_SMOOTH_M} m. "
         f"Areas below {per_km2.min():,.1f} are not drawn. "
-        "Each gap between labels holds about the same number of drawn cells.</small>",        unsafe_allow_html=True,
+        "Each gap between labels holds about the same number of drawn cells.</small>",
+        unsafe_allow_html=True,
     )
 
 
-def radar_section(grid: np.ndarray, stops: np.ndarray, bounds: list[float]) -> None:
+def radar_section(grid: np.ndarray, stops: np.ndarray, bounds: list) -> None:
     st.markdown("##### Severity radar")
     st.pydeck_chart(build_radar_map(grid, stops, bounds), height=620)
     radar_legend(stops)
 
 
-def division_stats(df: pd.DataFrame, divisions: list[str]) -> pd.DataFrame:
+def division_stats(df: pd.DataFrame, divisions: list) -> pd.DataFrame:
     """Incident count and avg severity per division, in a fixed division order."""
     stats = (
         df[df["division"].isin(divisions)]
@@ -289,6 +290,7 @@ def group_chart(sev: pd.DataFrame, month: pd.Series) -> alt.Chart:
             y=alt.Y("incidents:Q", stack=True, title="Incidents"),
             color=alt.Color("group:N", title="NIBRS group",
                 scale=alt.Scale(domain=list(GROUP_LABELS.values()), range=GROUP_COLORS),
+                legend=alt.Legend(orient="top")),
             order=alt.Order("group:N", sort="ascending"),
             tooltip=[alt.Tooltip("label:N", title="Month"),
                      alt.Tooltip("group:N", title="Group"),
