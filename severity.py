@@ -16,8 +16,8 @@ BASE = 5
 MAX_SCORE = 10
 GROUP_WEIGHTS = {"A": 3, "B": 2, "C": 1}
 CRIME_AGAINST_ADDERS = {
-    "PERSON": 5,
-    "SOCIETY": 2,
+    "PERSON": 10,
+    "SOCIETY": 4,
     "PROPERTY": 1,
     "PERSON, PROPERTY, OR SOCIETY": 1,
     "MISCELLANEOUS": 0,
