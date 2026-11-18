@@ -8,11 +8,17 @@ trend/seasonal/residual so a normal summer bump isn't mistaken for a
 real shift; PELT (ruptures) then finds where the seasonally-adjusted
 level actually moves. See changepoint.py for the math.
 """
+import math
+import re
+
 import plotly.graph_objects as go
 import streamlit as st
 
+import boundaries
 from changepoint import MIN_MONTHS, ChangepointResult, detect_changepoints, monthly_severity
 from severity import add_severity
+
+DALLAS_LAT = 32.80  # for the locator map's longitude/latitude aspect-ratio correction
 
 AREA_LEVELS = {
     "Division": "division",
@@ -24,6 +30,68 @@ AREA_LEVELS = {
 AREA_EXCLUDE = {"Unknown"}
 INCREASE_COLOR = "#d6202e"  # worse = red
 DECREASE_COLOR = "#1a9850"  # better = green
+
+
+def area_options(df, area_col: str) -> list[tuple[str, str]]:
+    """(raw value, display label) pairs for the area selectbox.
+
+    Sector/beat are bare zone IDs with no meaning on their own, so each is
+    labeled with its parent division. Council district has a long tail of
+    malformed codes (plain digits, 3-digit codes) mixed in with the real
+    "D1".."D14" values - those aren't real districts, so they're dropped
+    rather than shown as confusing extra options. All three are sorted
+    numerically instead of as strings, so D2 doesn't sort after D10.
+    """
+    raw = df[area_col].astype(str)
+
+    if area_col == "council_district":
+        valid = sorted({v for v in raw.unique() if re.fullmatch(r"D\d+", v)}, key=lambda v: int(v[1:]))
+        return [(v, f"District {v[1:]}") for v in valid]
+
+    if area_col in ("sector", "beat"):
+        division_of = df.groupby(area_col, observed=True)["division"].agg(lambda s: s.value_counts().index[0])
+        label = "Sector" if area_col == "sector" else "Beat"
+        codes = sorted((v for v in raw.unique() if v.isdigit() and division_of.get(v, "Unknown") != "Unknown"), key=int)
+        return [(v, f"{label} {v} — {division_of[v]}") for v in codes]
+
+    return [(v, v) for v in sorted(v for v in raw.unique() if v not in AREA_EXCLUDE)]
+
+
+def _ring_traces(rings: list[list[list[float]]], color: str, fill: str, width: float) -> list[go.Scatter]:
+    traces = []
+    for ring in rings:
+        lons, lats = zip(*ring)
+        traces.append(go.Scatter(
+            x=lons, y=lats, mode="lines", line=dict(color=color, width=width),
+            fill="toself", fillcolor=fill, hoverinfo="skip", showlegend=False,
+        ))
+    return traces
+
+
+def build_location_map(area_col: str, area_code: str) -> go.Figure | None:
+    """Small vector locator map: the selected area highlighted against the rest of Dallas.
+
+    Pure outline geometry (see boundaries.py), no map tiles - nothing here needs
+    network access at render time. Returns None where there's no boundary source
+    (zip codes) or the selection matches no cached polygon.
+    """
+    highlight = boundaries.rings_for(area_col, area_code)
+    if not highlight:
+        return None
+
+    fig = go.Figure()
+    for trace in _ring_traces(boundaries.background_rings(area_col), "#9aa0a6", "rgba(150,150,150,0.12)", 0.5):
+        fig.add_trace(trace)
+    for trace in _ring_traces(highlight, "#1f77b4", "rgba(31,119,180,0.6)", 1.5):
+        fig.add_trace(trace)
+
+    fig.update_xaxes(visible=False)
+    fig.update_yaxes(visible=False, scaleanchor="x", scaleratio=1 / math.cos(math.radians(DALLAS_LAT)))
+    fig.update_layout(
+        height=200, margin=dict(t=0, b=0, l=0, r=0),
+        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+    )
+    return fig
 
 
 def build_chart(result: ChangepointResult) -> go.Figure:
@@ -79,13 +147,25 @@ def render(df) -> None:
         "shifted, rather than a normal seasonal swing or a one-month blip."
     )
 
-    level_label = st.selectbox("Area level", list(AREA_LEVELS))
-    area_col = AREA_LEVELS[level_label]
-    areas = sorted(a for a in df[area_col].astype(str).unique() if a not in AREA_EXCLUDE)
-    if not areas:
-        st.warning(f"No {level_label.lower()} values available in this data.")
-        return
-    area = st.selectbox(level_label, areas)
+    col_pick, col_map = st.columns([3, 2])
+    with col_pick:
+        level_label = st.selectbox("Area level", list(AREA_LEVELS))
+        area_col = AREA_LEVELS[level_label]
+        options = area_options(df, area_col)
+        if not options:
+            st.warning(f"No {level_label.lower()} values available in this data.")
+            return
+        area, _ = st.selectbox(level_label, options, format_func=lambda pair: pair[1])
+        if area_col == "council_district":
+            member = boundaries.COUNCIL_MEMBER.get(area[1:] if area.startswith("D") else area)
+            if member:
+                st.caption(f"Represented by {member}")
+    with col_map:
+        loc_fig = build_location_map(area_col, area)
+        if loc_fig is not None:
+            st.plotly_chart(loc_fig, use_container_width=True, config={"staticPlot": True})
+        else:
+            st.caption("No boundary map available for this level.")
 
     t1, t2 = st.columns(2)
     penalty = t1.slider(
