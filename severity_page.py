@@ -178,14 +178,24 @@ def build_radar_map(grid: np.ndarray, stops: np.ndarray, bounds: list[float]) ->
     return pdk.Deck(layers=[layer], initial_view_state=pdk.ViewState(**DALLAS, zoom=10, pitch=0))
 
 
+def radar_legend(stops: np.ndarray) -> None:
+    per_km2 = stops * 1e6 / (2 * np.pi * RADAR_SMOOTH_M ** 2)
+    colors = ", ".join(f"rgb({r},{g},{b})" for r, g, b in RADAR_RAMP)
+    labels = "".join(f"<span>{v:,.0f}</span>" if v >= 10 else f"<span>{v:.1f}</span>" for v in per_km2)
+    st.markdown(
+        f'<div style="height:14px;background:linear-gradient(to right, {colors});'
+        f'opacity:{RADAR_ALPHA / 255:.2f}"></div>'
+        f'<div style="display:flex;justify-content:space-between;font-size:0.8em">{labels}</div>'
+        f"<small>Severity points per km², blurred over about {RADAR_SMOOTH_M} m. "
+        f"Areas below {per_km2.min():,.1f} are not drawn. "
+        "Each gap between labels holds about the same number of drawn cells.</small>",        unsafe_allow_html=True,
+    )
+
+
 def radar_section(grid: np.ndarray, stops: np.ndarray, bounds: list[float]) -> None:
     st.markdown("##### Severity radar")
     st.pydeck_chart(build_radar_map(grid, stops, bounds), height=620)
-    st.markdown(
-        f"<small>Incidents weighted by severity, blurred over about {RADAR_SMOOTH_M} m. "
-        "Green = lowest, then yellow, red, and magenta = highest.</small>",
-        unsafe_allow_html=True,
-    )
+    radar_legend(stops)
 
 
 def division_stats(df: pd.DataFrame, divisions: list[str]) -> pd.DataFrame:
