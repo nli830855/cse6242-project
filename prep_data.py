@@ -50,6 +50,25 @@ INDICATORS = {
 # Rough Dallas bounding box, drops geocoding junk
 LAT_RANGE, LON_RANGE = (32.5, 33.1), (-97.1, -96.4)
 
+# A handful of records (all 2014-2015, pre-dating any real analysis window) have a
+# zip_code that doesn't match their own lat/lon: the point falls squarely inside a
+# different ZCTA polygon than the value on file (verified against Census TIGERweb
+# ZCTA boundaries - see data/boundaries/zip_codes.geojson / boundaries.py), e.g.
+# "4124 Oaklawn Ave" tagged 75014 (not a real ZIP) when it's actually in 75219.
+ZIP_FIXES = {
+    "178669-2014": "75202",  # 1205 Patterson St: was 75103 (a real ZIP, but for Canton, TX)
+    "207882-2014": "75219",  # 4124 Oaklawn Ave: was 75014 (not a real ZIP)
+    "205000-2014": "75228",  # 3029 Crest Ridge Dr: was 75288 (not a real ZIP)
+    "801897-2022": "75252",  # 5995 Summerside Dr: was 75379 (not a real ZIP)
+    "177113-2014": "75206",  # 3000 N Henderson Ave: was 76234 (a real ZIP, but for Sanger, TX)
+}
+# Same story for sector/beat: "4600 Samuell Blvd" was tagged sector 70/beat 7, which
+# aren't codes Dallas PD uses (real sectors run 110-870). Unlike the ZIPs above, the
+# point doesn't land inside any current beat polygon either (it's right at the edge
+# of Dallas PD's own jurisdiction), so there's no confident replacement - just mark
+# unknown rather than invent one.
+SECTOR_BEAT_UNKNOWN = {"289934-2014"}
+
 
 def clean(chunk: pd.DataFrame) -> pd.DataFrame:
     chunk = chunk.rename(columns=COLUMNS)
@@ -79,6 +98,11 @@ def main() -> None:
 
     df = pd.concat(parts, ignore_index=True)
     df = df.dropna(subset=["date"])
+
+    zip_mask = df["incident_id"].isin(ZIP_FIXES)
+    df.loc[zip_mask, "zip_code"] = df.loc[zip_mask, "incident_id"].map(ZIP_FIXES)
+    df.loc[df["incident_id"].isin(SECTOR_BEAT_UNKNOWN), ["sector", "beat"]] = "Unknown"
+
     df["year"] = df["date"].dt.year.astype("int16")
     df["month"] = df["date"].dt.month.astype("int8")
     df["day_of_week"] = df["date"].dt.day_name()
