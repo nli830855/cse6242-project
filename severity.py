@@ -49,12 +49,14 @@ REQUIRED_COLUMNS = [
 ]
 
 # Highest possible raw score -> MAX_SCORE
+NORMALIZER = 1
+"""
 NORMALIZER = (
     (BASE + len(FLAGS) + max(CRIME_AGAINST_ADDERS.values()))
     * max(GROUP_WEIGHTS.values())
     / MAX_SCORE
 )
-
+"""
 
 def _lookup(col: pd.Series, rule) -> np.ndarray:
     # Score each category once, then map back to rows by code
