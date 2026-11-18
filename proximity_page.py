@@ -489,3 +489,109 @@ def render(df):
             file_name="dallas_proximity_results.csv",
             mime="text/csv",
         )
+
+
+
+    # --------------------------------------------------------------
+    # 6. SEVERITY TREND
+    # --------------------------------------------------------------
+
+    if not results.empty:
+        render_severity_trend(results)
+
+
+# ------------------------------------------------------------------
+# SEVERITY TREND
+# ------------------------------------------------------------------
+
+import altair as alt
+import numpy as np
+
+from severity import add_severity
+
+# (label, months back from the latest month; None = whole period)
+TREND_WINDOWS = [("Last 6 months", 6), ("Last 12 months", 12), ("Full period", None)]
+TREND_THRESHOLD_PCT = 1.0  # %/month; anything inside +/- this is Stable
+TREND_MIN_MONTHS = 3
+TREND_STYLES = {
+    "Improving": ("#16a34a", "&#9650;"),
+    "Stable": ("#ca8a04", "&#9654;"),
+    "Worsening": ("#dc2626", "&#9660;"),
+}
+
+
+def monthly_severity(results):
+    sev = add_severity(results)
+    return sev.groupby(sev["date"].dt.to_period("M"))["severity"].mean()
+
+
+def trend_pct(monthly, months):
+    """Straight-line slope of monthly avg severity, as % of the window average per month."""
+    if months is not None:
+        monthly = monthly[monthly.index > monthly.index.max() - months]
+    if len(monthly) < TREND_MIN_MONTHS:
+        return None
+    x = monthly.index.year * 12 + monthly.index.month
+    slope = np.polyfit(x, monthly.to_numpy(), 1)[0]
+    return slope / monthly.mean() * 100
+
+
+def trend_status(pct):
+    if pct <= -TREND_THRESHOLD_PCT:
+        return "Improving"
+    if pct >= TREND_THRESHOLD_PCT:
+        return "Worsening"
+    return "Stable"
+
+
+def trend_box(col, label, pct):
+    box = "border:1px solid #e5e7eb;border-radius:8px;padding:12px;text-align:center"
+    if pct is None:
+        col.markdown(
+            f'<div style="{box}"><div>{label}</div>'
+            f'<div style="color:#6b7280;padding:18px 0">Not enough months</div></div>',
+            unsafe_allow_html=True,
+        )
+        return
+    status = trend_status(pct)
+    color, arrow = TREND_STYLES[status]
+    col.markdown(
+        f'<div style="{box}"><div>{label}</div>'
+        f'<div style="font-size:2em;color:{color}">{arrow}</div>'
+        f'<div style="font-size:1.4em;font-weight:600">{pct:+.1f}% / month</div>'
+        f'<div style="color:{color}">{status}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def render_severity_trend(results):
+    st.subheader("6. Severity Trend")
+    monthly = monthly_severity(results)
+
+    chart_data = pd.DataFrame({
+        "month": monthly.index.to_timestamp(),
+        "avg_severity": monthly.to_numpy(),
+    })
+    chart = (
+        alt.Chart(chart_data)
+        .mark_line(point=True)
+        .encode(
+            x=alt.X("month:T", title=None, axis=alt.Axis(format="%b %Y")),
+            y=alt.Y("avg_severity:Q", title="Avg severity (0-10)"),
+            tooltip=[
+                alt.Tooltip("month:T", title="Month", format="%b %Y"),
+                alt.Tooltip("avg_severity:Q", title="Avg severity", format=".2f"),
+            ],
+        )
+        .properties(height=300)
+    )
+    st.altair_chart(chart, use_container_width=True)
+
+    cols = st.columns(len(TREND_WINDOWS))
+    for col, (label, months) in zip(cols, TREND_WINDOWS):
+        trend_box(col, label, trend_pct(monthly, months))
+
+    st.caption(
+        "Slope of a straight-line fit to monthly average severity, as a % of that window's average. "
+        f"Below -{TREND_THRESHOLD_PCT:.0f}% per month = improving, above +{TREND_THRESHOLD_PCT:.0f}% = worsening."
+    )
