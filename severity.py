@@ -16,7 +16,7 @@ BASE = 5
 MAX_SCORE = 10
 GROUP_WEIGHTS = {"A": 3, "B": 2, "C": 1}
 CRIME_AGAINST_ADDERS = {
-    "PERSON": 3,
+    "PERSON": 5,
     "SOCIETY": 2,
     "PROPERTY": 1,
     "PERSON, PROPERTY, OR SOCIETY": 1,
@@ -49,14 +49,12 @@ REQUIRED_COLUMNS = [
 ]
 
 # Highest possible raw score -> MAX_SCORE
-NORMALIZER = 1
-"""
 NORMALIZER = (
     (BASE + len(FLAGS) + max(CRIME_AGAINST_ADDERS.values()))
     * max(GROUP_WEIGHTS.values())
     / MAX_SCORE
 )
-"""
+
 
 def _lookup(col: pd.Series, rule) -> np.ndarray:
     # Score each category once, then map back to rows by code
