@@ -22,7 +22,7 @@ MAX_HEIGHT_M = 3000  # tallest hexagon
 DIVISION_EXCLUDE = {"Unknown"}
 
 # group_weight from severity.py -> NIBRS group
-GROUP_LABELS = {3: "A", 2: "B", 1: "C"}
+GROUP_ORDER = ["A", "B", "C"]
 GROUP_COLORS = ["#bd0026", "#fd8d3c", "#fed976"]
 
 # Weather radar map (150/400/0.01 provided unclear splits, just all red)
@@ -272,7 +272,8 @@ def monthly_chart(series: pd.Series, y_title: str, value_format: str) -> alt.Cha
 
 def group_chart(sev: pd.DataFrame, month: pd.Series) -> alt.Chart:
     """Stacked monthly incident counts by NIBRS group. Blank group is left out."""
-    data = pd.DataFrame({"month": month, "group": sev["group_weight"].map(GROUP_LABELS)}).dropna()
+    data = pd.DataFrame({"month": month, "group": sev["nibrs_group"].astype(str).str.strip().str.upper()})
+    data = data[data["group"].isin(GROUP_ORDER)]
     counts = data.groupby(["month", "group"]).size().rename("incidents").reset_index()
     counts["label"] = pd.to_datetime(counts["month"]).dt.strftime("%b %Y")
     order = [pd.Period(m).strftime("%b %Y") for m in sorted(counts["month"].unique())]
@@ -288,7 +289,7 @@ def group_chart(sev: pd.DataFrame, month: pd.Series) -> alt.Chart:
                     labelOverlap=False)),
             y=alt.Y("incidents:Q", stack=True, title="Incidents"),
             color=alt.Color("group:N", title="NIBRS group",
-                scale=alt.Scale(domain=list(GROUP_LABELS.values()), range=GROUP_COLORS),
+                scale=alt.Scale(domain=GROUP_ORDER, range=GROUP_COLORS),
                 legend=alt.Legend(orient="top")),
             order=alt.Order("group:N", sort="ascending"),
             tooltip=[alt.Tooltip("label:N", title="Month"),
