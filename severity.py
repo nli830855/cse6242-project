@@ -1,28 +1,36 @@
 """Per-incident severity score.
 
-    Severity = (5 + sum of flags) x group weight / 2.7
+    Severity = (5 + sum of flags + crime against adder) x group weight / normalizer
 
 Group weight: A = 3, B = 2, C = 1, blank = 0.
 Flags: weapon, hate crime, gang related, drug related (0 or 1 each).
-Max score is (5 + 4) x 3 / 2.7 = 10.
-Incidents in EXCLUDED_CATEGORIES are dropped before scoring.
+Crime against: Person = 3, Society = 2, Property = 1, Person/Property/Society = 1,
+Miscellaneous = 0, blank = 0.
+Normalizer scales the highest possible score to 10.
+Incidents in EXCLUDED_CATEGORIES or before MIN_DATE are dropped before scoring.
 """
 import numpy as np
 import pandas as pd
 
 BASE = 5
-NORMALIZER = 2.7
+MAX_SCORE = 10
 GROUP_WEIGHTS = {"A": 3, "B": 2, "C": 1}
+CRIME_AGAINST_ADDERS = {
+    "PERSON": 3,
+    "SOCIETY": 2,
+    "PROPERTY": 1,
+    "PERSON, PROPERTY, OR SOCIETY": 1,
+    "MISCELLANEOUS": 0,
+}
 
 # prep_data.py writes blanks as "Unknown"
 BLANK_VALUES = {"", "UNKNOWN", "NAN"}
 
 # nibrs_category values left out of severity entirely. Case-insensitive.
-EXCLUDED_CATEGORIES = {"MISCELLANEOUS"}
+EXCLUDED_CATEGORIES = {"Miscellaneous"}
 
 # NIBRS fields are effectively empty before 2018
 MIN_DATE = pd.Timestamp("2018-01-01")
-
 
 # flag -> (column, values that score 0). Blank always scores 0. Case-insensitive.
 # hate_crime / gang_related / drug_related are True/False/<NA> from prep_data.py:
@@ -35,7 +43,17 @@ FLAGS = {
 }
 
 FLAG_NAMES = list(FLAGS)
-REQUIRED_COLUMNS = ["nibrs_group", "nibrs_category", *(col for col, _ in FLAGS.values())]
+REQUIRED_COLUMNS = [
+    "nibrs_group", "nibrs_category", "crime_against", "date",
+    *(col for col, _ in FLAGS.values()),
+]
+
+# Highest possible raw score -> MAX_SCORE
+NORMALIZER = (
+    (BASE + len(FLAGS) + max(CRIME_AGAINST_ADDERS.values()))
+    * max(GROUP_WEIGHTS.values())
+    / MAX_SCORE
+)
 
 
 def _lookup(col: pd.Series, rule) -> np.ndarray:
@@ -62,6 +80,14 @@ def _group_weight(value: str) -> float:
     return GROUP_WEIGHTS[value]
 
 
+def _crime_against_adder(value: str) -> float:
+    if value in BLANK_VALUES:
+        return 0.0
+    if value not in CRIME_AGAINST_ADDERS:
+        raise ValueError(f"Unexpected crime_against value: {value!r}")
+    return CRIME_AGAINST_ADDERS[value]
+
+
 def add_severity(df: pd.DataFrame) -> pd.DataFrame:
     missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
     if missing:
@@ -73,11 +99,13 @@ def add_severity(df: pd.DataFrame) -> pd.DataFrame:
 
     flags = {name: _flag(df[col], zeros) for name, (col, zeros) in FLAGS.items()}
     flag_sum = np.sum(list(flags.values()), axis=0)
+    against = _lookup(df["crime_against"], _crime_against_adder)
     group = _lookup(df["nibrs_group"], _group_weight)
-    severity = (BASE + flag_sum) * group / NORMALIZER
+    severity = (BASE + flag_sum + against) * group / NORMALIZER
 
     return df.assign(
         **{name: values.astype("int8") for name, values in flags.items()},
+        crime_against_adder=against.astype("int8"),
         group_weight=group.astype("int8"),
         severity=severity.astype("float32"),
     )
