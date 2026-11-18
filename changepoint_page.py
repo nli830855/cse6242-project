@@ -40,7 +40,10 @@ def area_options(df, area_col: str) -> list[tuple[str, str]]:
     malformed codes (plain digits, 3-digit codes) mixed in with the real
     "D1".."D14" values - those aren't real districts, so they're dropped
     rather than shown as confusing extra options. All three are sorted
-    numerically instead of as strings, so D2 doesn't sort after D10.
+    numerically instead of as strings, so D2 doesn't sort after D10. Zip
+    code has a similar small tail of bad geocodes (stray out-of-state ZIPs,
+    "0") - dropped by keeping only 5-digit codes in the 75xxx/76xxx range
+    that Dallas actually uses.
     """
     raw = df[area_col].astype(str)
 
@@ -53,6 +56,9 @@ def area_options(df, area_col: str) -> list[tuple[str, str]]:
         label = "Sector" if area_col == "sector" else "Beat"
         codes = sorted((v for v in raw.unique() if v.isdigit() and division_of.get(v, "Unknown") != "Unknown"), key=int)
         return [(v, f"{label} {v} — {division_of[v]}") for v in codes]
+
+    if area_col == "zip_code":
+        return [(v, v) for v in sorted(v for v in raw.unique() if re.fullmatch(r"7[56]\d{3}", v))]
 
     return [(v, v) for v in sorted(v for v in raw.unique() if v not in AREA_EXCLUDE)]
 
