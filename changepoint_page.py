@@ -28,6 +28,10 @@ AREA_LEVELS = {
     "Council district": "council_district",
 }
 AREA_EXCLUDE = {"Unknown"}
+# Legacy codes that predate the current official sector/beat layout: no current GIS
+# boundary (see boundaries.py), and vanishingly rare in the data (sector "70": 1
+# record, likely a stray typo for sector 710; beat "7": same handful of records).
+LEGACY_CODES = {"sector": {"70"}, "beat": {"7"}}
 INCREASE_COLOR = "#d6202e"  # worse = red
 DECREASE_COLOR = "#1a9850"  # better = green
 
@@ -54,7 +58,11 @@ def area_options(df, area_col: str) -> list[tuple[str, str]]:
     if area_col in ("sector", "beat"):
         division_of = df.groupby(area_col, observed=True)["division"].agg(lambda s: s.value_counts().index[0])
         label = "Sector" if area_col == "sector" else "Beat"
-        codes = sorted((v for v in raw.unique() if v.isdigit() and division_of.get(v, "Unknown") != "Unknown"), key=int)
+        legacy = LEGACY_CODES[area_col]
+        codes = sorted(
+            (v for v in raw.unique() if v.isdigit() and v not in legacy and division_of.get(v, "Unknown") != "Unknown"),
+            key=int,
+        )
         return [(v, f"{label} {v} — {division_of[v]}") for v in codes]
 
     if area_col == "zip_code":
