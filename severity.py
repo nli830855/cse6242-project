@@ -20,6 +20,10 @@ BLANK_VALUES = {"", "UNKNOWN", "NAN"}
 # nibrs_category values left out of severity entirely. Case-insensitive.
 EXCLUDED_CATEGORIES = {"MISCELLANEOUS"}
 
+# NIBRS fields are effectively empty before 2018
+MIN_DATE = pd.Timestamp("2018-01-01")
+
+
 # flag -> (column, values that score 0). Blank always scores 0. Case-insensitive.
 # hate_crime / gang_related / drug_related are True/False/<NA> from prep_data.py:
 # True scores 1, False and <NA> score 0.
@@ -65,6 +69,7 @@ def add_severity(df: pd.DataFrame) -> pd.DataFrame:
 
     excluded = {c.strip().upper() for c in EXCLUDED_CATEGORIES}
     df = df[~df["nibrs_category"].astype(str).str.strip().str.upper().isin(excluded)]
+    df = df[df["date"] >= MIN_DATE]
 
     flags = {name: _flag(df[col], zeros) for name, (col, zeros) in FLAGS.items()}
     flag_sum = np.sum(list(flags.values()), axis=0)
