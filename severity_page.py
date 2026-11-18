@@ -21,6 +21,10 @@ RAMP = np.array([[255, 255, 178], [254, 217, 118], [254, 178, 76], [253, 141, 60
 MAX_HEIGHT_M = 3000  # tallest hexagon
 DIVISION_EXCLUDE = {"Unknown"}
 
+# group_weight from severity.py -> NIBRS group
+GROUP_LABELS = {3: "A", 2: "B", 1: "C"}
+GROUP_COLORS = ["#bd0026", "#fd8d3c", "#fed976"]
+
 # Weather radar map (150/400/0.01 provided unclear splits, just all red)
 RADAR_CELL_M = 100    # grid cell size, increase = bigger groupings
 RADAR_SMOOTH_M = 100  # blur radius (gaussian sigma), increase = merging of hotspots
@@ -44,9 +48,9 @@ def project(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     y = (df["lat"].to_numpy() - DALLAS["latitude"]) * M_PER_DEG_LAT
     return x, y
 
-
+"""
 def hex_bins(df: pd.DataFrame, radius_m: float) -> pd.DataFrame:
-    """Assign incidents to a flat-top hex grid; return one row per hexagon."""
+    #Assign incidents to a flat-top hex grid; return one row per hexagon.
     x, y = project(df)
 
     # fractional axial coordinates, then cube rounding to the nearest hexagon
@@ -83,12 +87,12 @@ def hex_bins(df: pd.DataFrame, radius_m: float) -> pd.DataFrame:
 
 
 def color_stops(avgs: pd.Series) -> np.ndarray:
-    """Quantile breaks so each ramp color covers about the same number of hexagons."""
+    #Quantile breaks so each ramp color covers about the same number of hexagons.
     return np.quantile(avgs.to_numpy(), np.linspace(0, 1, len(RAMP)))
 
 
 def build_deck(hexes: pd.DataFrame, stops: np.ndarray, max_count: int) -> pdk.Deck:
-    """Color = average severity against quantile stops. Height = count / max_count."""
+    #Color = average severity against quantile stops. Height = count / max_count.
     avg = hexes["avg_severity"].to_numpy()
     rgb = np.column_stack([np.interp(avg, stops, RAMP[:, c]) for c in range(3)]).round().astype(int)
     hexes = hexes.assign(
@@ -120,7 +124,7 @@ def legend(stops: np.ndarray) -> None:
         f"to dark red = highest ({highest:.2f}). Each color covers about the same number of hexagons.</small>",
         unsafe_allow_html=True,
     )
-
+"""
 
 def radar_edges(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     """Cell edges in meters covering every incident in df, shared by all frames."""
@@ -266,8 +270,37 @@ def monthly_chart(series: pd.Series, y_title: str, value_format: str) -> alt.Cha
     )
 
 
+def group_chart(sev: pd.DataFrame, month: pd.Series) -> alt.Chart:
+    """Stacked monthly incident counts by NIBRS group. Blank group is left out."""
+    data = pd.DataFrame({"month": month, "group": sev["group_weight"].map(GROUP_LABELS)}).dropna()
+    counts = data.groupby(["month", "group"]).size().rename("incidents").reset_index()
+    counts["label"] = pd.to_datetime(counts["month"]).dt.strftime("%b %Y")
+    order = [pd.Period(m).strftime("%b %Y") for m in sorted(counts["month"].unique())]
+    show_quarters = (
+        "indexof(['Jan','Apr','Jul','Oct'], slice(datum.label, 0, 3)) >= 0 ? datum.label : ''"
+    )
+    return (
+        alt.Chart(counts)
+        .mark_bar()
+        .encode(
+            x=alt.X("label:N", sort=order, title=None,
+                axis=alt.Axis(labelExpr=show_quarters, labelAngle=-45, grid=False,
+                    labelOverlap=False)),
+            y=alt.Y("incidents:Q", stack=True, title="Incidents"),
+            color=alt.Color("group:N", title="NIBRS group",
+                scale=alt.Scale(domain=list(GROUP_LABELS.values()), range=GROUP_COLORS),
+                legend=alt.Legend(orient="top")),
+            order=alt.Order("group:N", sort="ascending"),
+            tooltip=[alt.Tooltip("label:N", title="Month"),
+                     alt.Tooltip("group:N", title="Group"),
+                     alt.Tooltip("incidents:Q", title="Incidents", format=",d")],
+        )
+        .properties(height=260)
+    )
+
+
 def render(view: pd.DataFrame) -> None:
-    st.subheader("Crime Severity: Data Available Since Jan 2017")
+    st.subheader("Crime Severity: Data Available Since Jan 2018")
     sev = add_severity(view)
     flags = FLAG_NAMES
     month = sev["date"].dt.strftime("%Y-%m")
@@ -278,15 +311,17 @@ def render(view: pd.DataFrame) -> None:
     c2.metric("Flags in use", ", ".join(FLAGS[f][0] for f in flags) if flags else "none")
 
     t1, t2, t3 = st.columns(3)
-    hex_radius = t1.slider("Hexagon radius (m)", 100, 1500, 400, step=50)
-    min_count = t2.slider("Min incidents per hexagon", 1, 50, 5)
+    #hex_radius = t1.slider("Hexagon radius (m)", 100, 1500, 400, step=50)
+    #min_count = t2.slider("Min incidents per hexagon", 1, 50, 5)
     mode = t3.radio("Time", ["Whole period", "Month by month"], horizontal=True)
 
+    """
     def bins_for(df: pd.DataFrame) -> pd.DataFrame:
         if df.empty:
             return pd.DataFrame()
         b = hex_bins(df, hex_radius)
         return b[b["count"] >= min_count]
+    """
 
     # one radar grid for every frame
     xe, ye = radar_edges(sev)
@@ -294,6 +329,7 @@ def render(view: pd.DataFrame) -> None:
     bounds = radar_bounds(xe, ye)
 
     if mode == "Whole period":
+        """
         hexes = bins_for(sev)
         if hexes.empty:
             st.info("No hexagons match. Try a lower minimum or a larger radius.")
@@ -301,17 +337,18 @@ def render(view: pd.DataFrame) -> None:
             stops = color_stops(hexes["avg_severity"])
             st.pydeck_chart(build_deck(hexes, stops, hexes["count"].max()), height=620)
             legend(stops)
+        """
         grid = radar_density(sev, xe, ye, bx, by)
         radar_section(grid, radar_stops([grid]), bounds)
     else:
         months = sorted(month.unique())
-        frames = {m: bins_for(sev[month == m]) for m in months}
+        #frames = {m: bins_for(sev[month == m]) for m in months}
         grids = {m: radar_density(sev[month == m], xe, ye, bx, by) for m in months}
         r_stops = radar_stops(list(grids.values()))
         # one height scale and one color scale for every month
-        max_count = max((f["count"].max() for f in frames.values() if not f.empty), default=1)
-        nonempty = [f["avg_severity"] for f in frames.values() if not f.empty]
-        stops = color_stops(pd.concat(nonempty)) if nonempty else None
+        #max_count = max((f["count"].max() for f in frames.values() if not f.empty), default=1)
+        #nonempty = [f["avg_severity"] for f in frames.values() if not f.empty]
+        #stops = color_stops(pd.concat(nonempty)) if nonempty else None
 
         p1, p2 = st.columns([1, 3])
         play = p1.button("▶ Play")
@@ -322,11 +359,11 @@ def render(view: pd.DataFrame) -> None:
         def show(m: str) -> None:
             with frame.container():
                 st.markdown(f"#### {pd.Period(m).strftime('%B %Y')}")
-                if frames[m].empty:
-                    st.info("No hexagons match this month.")
-                else:
-                    st.pydeck_chart(build_deck(frames[m], stops, max_count), height=620)
-                    legend(stops)
+                #if frames[m].empty:
+                #    st.info("No hexagons match this month.")
+                #else:
+                #    st.pydeck_chart(build_deck(frames[m], stops, max_count), height=620)
+                #    legend(stops)
                 radar_section(grids[m], r_stops, bounds)
 
         if play:
@@ -344,7 +381,7 @@ def render(view: pd.DataFrame) -> None:
         st.altair_chart(monthly_chart(monthly["Avg severity"], "Avg severity (0-10)", ".2f"), use_container_width=True)
     with right:
         st.subheader("Incidents by month")
-        st.altair_chart(monthly_chart(monthly["Incidents"], "Incidents", ",d"), use_container_width=True)
+        st.altair_chart(group_chart(sev, month), use_container_width=True)
 
     left, right = st.columns(2)
     with left:
