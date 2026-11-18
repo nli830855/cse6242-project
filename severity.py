@@ -18,7 +18,7 @@ GROUP_WEIGHTS = {"A": 3, "B": 2, "C": 1}
 BLANK_VALUES = {"", "UNKNOWN", "NAN"}
 
 # nibrs_category values left out of severity entirely. Case-insensitive.
-EXCLUDED_CATEGORIES = {"Miscellaneous"}
+EXCLUDED_CATEGORIES = {"MISCELLANEOUS"}
 
 # flag -> (column, values that score 0). Blank always scores 0. Case-insensitive.
 # hate_crime / gang_related / drug_related are True/False/<NA> from prep_data.py:
