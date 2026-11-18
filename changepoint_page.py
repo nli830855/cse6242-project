@@ -28,10 +28,19 @@ AREA_LEVELS = {
     "Council district": "council_district",
 }
 AREA_EXCLUDE = {"Unknown"}
-# Legacy codes that predate the current official sector/beat layout: no current GIS
-# boundary (see boundaries.py), and vanishingly rare in the data (sector "70": 1
-# record, likely a stray typo for sector 710; beat "7": same handful of records).
-LEGACY_CODES = {"sector": {"70"}, "beat": {"7"}}
+# Codes with no current GIS boundary (see boundaries.py) AND zero incidents in the
+# 2017+ analysis window - checked individually against the underlying rows' own
+# lat/lon, confirming each is a mis-typed zip_code/sector/beat attribute on a real
+# Dallas incident (correct address, wrong code), not a real area with low volume.
+# sector "70"/beat "7": 1 stray record each, likely a typo for 710/710s.
+# zip "75014"/"75103"/"75288"/"75379"/"76234": 1-2 records each from 2014-2015,
+# pre-dating the analysis window, each geocoded to a real Dallas address that
+# doesn't match the ZIP on file.
+EXCLUDED_CODES = {
+    "sector": {"70"},
+    "beat": {"7"},
+    "zip_code": {"75014", "75103", "75288", "75379", "76234"},
+}
 INCREASE_COLOR = "#d6202e"  # worse = red
 DECREASE_COLOR = "#1a9850"  # better = green
 
@@ -58,15 +67,16 @@ def area_options(df, area_col: str) -> list[tuple[str, str]]:
     if area_col in ("sector", "beat"):
         division_of = df.groupby(area_col, observed=True)["division"].agg(lambda s: s.value_counts().index[0])
         label = "Sector" if area_col == "sector" else "Beat"
-        legacy = LEGACY_CODES[area_col]
+        excluded = EXCLUDED_CODES[area_col]
         codes = sorted(
-            (v for v in raw.unique() if v.isdigit() and v not in legacy and division_of.get(v, "Unknown") != "Unknown"),
+            (v for v in raw.unique() if v.isdigit() and v not in excluded and division_of.get(v, "Unknown") != "Unknown"),
             key=int,
         )
         return [(v, f"{label} {v} — {division_of[v]}") for v in codes]
 
     if area_col == "zip_code":
-        return [(v, v) for v in sorted(v for v in raw.unique() if re.fullmatch(r"7[56]\d{3}", v))]
+        excluded = EXCLUDED_CODES["zip_code"]
+        return [(v, v) for v in sorted(v for v in raw.unique() if re.fullmatch(r"7[56]\d{3}", v) and v not in excluded)]
 
     return [(v, v) for v in sorted(v for v in raw.unique() if v not in AREA_EXCLUDE)]
 
