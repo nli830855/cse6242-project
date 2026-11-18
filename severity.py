@@ -5,6 +5,7 @@
 Group weight: A = 3, B = 2, C = 1, blank = 0.
 Flags: weapon, hate crime, gang related, drug related (0 or 1 each).
 Max score is (5 + 4) x 3 / 2.7 = 10.
+Incidents in EXCLUDED_CATEGORIES are dropped before scoring.
 """
 import numpy as np
 import pandas as pd
@@ -16,9 +17,12 @@ GROUP_WEIGHTS = {"A": 3, "B": 2, "C": 1}
 # prep_data.py writes blanks as "Unknown"
 BLANK_VALUES = {"", "UNKNOWN", "NAN"}
 
+# nibrs_category values left out of severity entirely. Case-insensitive.
+EXCLUDED_CATEGORIES = {"Miscellaneous"}
+
 # flag -> (column, values that score 0). Blank always scores 0. Case-insensitive.
-# hate_crime / gang_related / drug_related are already True/False/<NA> from INDICATORS
-# in prep_data.py: True scores 1, False and <NA> score 0.
+# hate_crime / gang_related / drug_related are True/False/<NA> from prep_data.py:
+# True scores 1, False and <NA> score 0.
 FLAGS = {
     "weapon_flag": ("weapon", {"None (Mutually Exclusive)", "Unknown"}),
     "hate_crime_flag": ("hate_crime", set()),
@@ -27,7 +31,7 @@ FLAGS = {
 }
 
 FLAG_NAMES = list(FLAGS)
-REQUIRED_COLUMNS = ["nibrs_group", *(col for col, _ in FLAGS.values())]
+REQUIRED_COLUMNS = ["nibrs_group", "nibrs_category", *(col for col, _ in FLAGS.values())]
 
 
 def _lookup(col: pd.Series, rule) -> np.ndarray:
@@ -38,7 +42,7 @@ def _lookup(col: pd.Series, rule) -> np.ndarray:
     table = np.array([rule(str(c).strip().upper()) for c in col.cat.categories], dtype="float32")
     return table[codes]
 
-#input the flag
+
 def _flag(col: pd.Series, zero_values: set[str]) -> np.ndarray:
     if pd.api.types.is_bool_dtype(col):
         return col.fillna(False).to_numpy(dtype="float32")
@@ -58,6 +62,9 @@ def add_severity(df: pd.DataFrame) -> pd.DataFrame:
     missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
     if missing:
         raise KeyError(f"incidents.parquet is missing {missing}; rerun prep_data.py")
+
+    excluded = {c.strip().upper() for c in EXCLUDED_CATEGORIES}
+    df = df[~df["nibrs_category"].astype(str).str.strip().str.upper().isin(excluded)]
 
     flags = {name: _flag(df[col], zeros) for name, (col, zeros) in FLAGS.items()}
     flag_sum = np.sum(list(flags.values()), axis=0)
