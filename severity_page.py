@@ -13,7 +13,7 @@ import streamlit as st
 import altair as alt
 from PIL import Image
 
-from severity import FLAGS, FLAG_NAMES, add_severity
+from severity import FLAGS, FLAG_NAMES, GROUP_WEIGHTS, add_severity
 
 DALLAS = dict(latitude=32.80, longitude=-96.78)
 # low -> high severity (same ramp as app.py)
@@ -21,8 +21,8 @@ RAMP = np.array([[255, 255, 178], [254, 217, 118], [254, 178, 76], [253, 141, 60
 MAX_HEIGHT_M = 3000  # tallest hexagon
 DIVISION_EXCLUDE = {"Unknown"}
 
-# group_weight from severity.py -> NIBRS group. Keys must match GROUP_WEIGHTS in severity.py.
-GROUP_LABELS = {3: "A", 2: "B", 1: "C"}
+# group_weight -> NIBRS group, built from severity.py so the two never drift apart
+GROUP_LABELS = {weight: group for group, weight in GROUP_WEIGHTS.items()}
 GROUP_COLORS = ["#bd0026", "#fd8d3c", "#fed976"]
 
 # Weather radar map (150/400/0.01 provided unclear splits, just all red)
@@ -311,10 +311,9 @@ def render(view: pd.DataFrame) -> None:
     c1.metric("Avg severity (0-10)", f"{sev['severity'].mean():.2f}")
     c2.metric("Flags in use", ", ".join(FLAGS[f][0] for f in flags) if flags else "none")
 
-    t1, t2, t3 = st.columns(3)
+    #t1, t2, t3 = st.columns(3)
     #hex_radius = t1.slider("Hexagon radius (m)", 100, 1500, 400, step=50)
     #min_count = t2.slider("Min incidents per hexagon", 1, 50, 5)
-    mode = t3.radio("Time", ["Whole period", "Month by month"], horizontal=True)
 
     """
     def bins_for(df: pd.DataFrame) -> pd.DataFrame:
@@ -329,50 +328,37 @@ def render(view: pd.DataFrame) -> None:
     bx, by = blur_matrix(len(xe) - 1), blur_matrix(len(ye) - 1)
     bounds = radar_bounds(xe, ye)
 
-    if mode == "Whole period":
-        """
-        hexes = bins_for(sev)
-        if hexes.empty:
-            st.info("No hexagons match. Try a lower minimum or a larger radius.")
-        else:
-            stops = color_stops(hexes["avg_severity"])
-            st.pydeck_chart(build_deck(hexes, stops, hexes["count"].max()), height=620)
-            legend(stops)
-        """
-        grid = radar_density(sev, xe, ye, bx, by)
-        radar_section(grid, radar_stops([grid]), bounds)
+    months = sorted(month.unique())
+    #frames = {m: bins_for(sev[month == m]) for m in months}
+    grids = {m: radar_density(sev[month == m], xe, ye, bx, by) for m in months}
+    r_stops = radar_stops(list(grids.values()))
+    # one height scale and one color scale for every month
+    #max_count = max((f["count"].max() for f in frames.values() if not f.empty), default=1)
+    #nonempty = [f["avg_severity"] for f in frames.values() if not f.empty]
+    #stops = color_stops(pd.concat(nonempty)) if nonempty else None
+
+    p1, p2 = st.columns([1, 3])
+    play = p1.button("▶ Play")
+    speed = p2.select_slider("Seconds per month", [0.25, 0.5, 1.0, 2.0], value=0.5)
+    pick = st.select_slider("Month", options=months, value=months[-1])
+    frame = st.empty()
+
+    def show(m: str) -> None:
+        with frame.container():
+            st.markdown(f"#### {pd.Period(m).strftime('%B %Y')}")
+            #if frames[m].empty:
+            #    st.info("No hexagons match this month.")
+            #else:
+            #    st.pydeck_chart(build_deck(frames[m], stops, max_count), height=620)
+            #    legend(stops)
+            radar_section(grids[m], r_stops, bounds)
+
+    if play:
+        for m in months:
+            show(m)
+            time.sleep(speed)
     else:
-        months = sorted(month.unique())
-        #frames = {m: bins_for(sev[month == m]) for m in months}
-        grids = {m: radar_density(sev[month == m], xe, ye, bx, by) for m in months}
-        r_stops = radar_stops(list(grids.values()))
-        # one height scale and one color scale for every month
-        #max_count = max((f["count"].max() for f in frames.values() if not f.empty), default=1)
-        #nonempty = [f["avg_severity"] for f in frames.values() if not f.empty]
-        #stops = color_stops(pd.concat(nonempty)) if nonempty else None
-
-        p1, p2 = st.columns([1, 3])
-        play = p1.button("▶ Play")
-        speed = p2.select_slider("Seconds per month", [0.25, 0.5, 1.0, 2.0], value=0.5)
-        pick = st.select_slider("Month", options=months, value=months[-1])
-        frame = st.empty()
-
-        def show(m: str) -> None:
-            with frame.container():
-                st.markdown(f"#### {pd.Period(m).strftime('%B %Y')}")
-                #if frames[m].empty:
-                #    st.info("No hexagons match this month.")
-                #else:
-                #    st.pydeck_chart(build_deck(frames[m], stops, max_count), height=620)
-                #    legend(stops)
-                radar_section(grids[m], r_stops, bounds)
-
-        if play:
-            for m in months:
-                show(m)
-                time.sleep(speed)
-        else:
-            show(pick)
+        show(pick)
 
     monthly = sev.groupby(month)["severity"].agg(["size", "mean"])
     monthly.columns = ["Incidents", "Avg severity"]
