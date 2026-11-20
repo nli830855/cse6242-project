@@ -56,12 +56,7 @@ REQUIRED_COLUMNS = [
     *(col for col, _ in FLAGS.values()),
 ]
 
-# Highest possible raw score -> MAX_SCORE
-NORMALIZER = (
-    (BASE + sum(FLAG_WEIGHTS.values()) + max(CRIME_AGAINST_ADDERS.values()))
-    * max(GROUP_WEIGHTS.values())
-    / MAX_SCORE
-)
+NORMALIZER = 20
 
 
 def _lookup(col: pd.Series, rule) -> np.ndarray:
@@ -109,7 +104,7 @@ def add_severity(df: pd.DataFrame) -> pd.DataFrame:
     flag_sum = np.sum([flags[name] * FLAG_WEIGHTS[name] for name in FLAGS], axis=0)
     against = _lookup(df["crime_against"], _crime_against_adder)
     group = _lookup(df["nibrs_group"], _group_weight)
-    severity = (BASE + flag_sum + against) * group / NORMALIZER
+    severity = ((BASE + flag_sum + against) * group / NORMALIZER).clip(0,MAX_SCORE)
 
     return df.assign(
         **{name: values.astype("int8") for name, values in flags.items()},
