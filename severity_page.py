@@ -428,9 +428,10 @@ def render(view: pd.DataFrame) -> None:
         with graph_col:
             st.plotly_chart(build_division_radar(stats), width="stretch")
         with table_col:
-            summary = stats.rename(columns={"count": "Incidents", "avg": "Avg Severity"})
-            summary["Incidents"] = summary["Incidents"].map(lambda x: f"{x:,.0f}")
-            summary["Avg Severity"] = summary["Avg Severity"].map(lambda x: f"{x:.2f}")
+            summary = stats.rename(columns={"count": "Incidents", "avg": "Avg severity"})
             summary.index.name = "Division"
-            styled = summary.style.set_properties(**{"text-align": "center"}).set_table_styles([{"selector": "th", "props": [("text-align", "center")]}])
-            st.dataframe(styled, hide_index=False, width="stretch", height=400)
+            styled = summary.style.format({"Incidents": "{:,.0f}", "Avg severity": "{:.2f}"}).set_properties(**{"text-align": "center"}).set_table_styles([
+                {"selector": "th", "props": [("text-align", "center")]},
+                {"selector": "td", "props": [("text-align", "center")]}
+            ])
+            st.table(styled)
