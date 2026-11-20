@@ -514,9 +514,9 @@ TREND_WINDOWS = [("Last 6 months", 6), ("Last 12 months", 12), ("Full period", N
 TREND_THRESHOLD_PCT = 0.5  # %/month; anything inside +/- this is Stable
 TREND_MIN_MONTHS = 3
 TREND_STYLES = {
-    "Improving": ("#16a34a", "&#9650;"),
-    "Stable": ("#ca8a04", "&#9654;"),
-    "Worsening": ("#dc2626", "&#9660;"),
+    "Improving": ("#16a34a", "▼"),
+    "Stable": ("#ca8a04", "▶"),
+    "Worsening": ("#dc2626", "▲"),
 }
 
 
