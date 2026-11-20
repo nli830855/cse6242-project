@@ -47,7 +47,7 @@ FLAG_WEIGHTS = {
     "weapon_flag": 10,
     "hate_crime_flag": 3,
     "gang_flag": 1,
-    "drug_flag": 1,
+    "drug_flag": 3,
 }
 
 FLAG_NAMES = list(FLAGS)
