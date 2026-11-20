@@ -157,66 +157,27 @@ def build_division_radar(stats: pd.DataFrame) -> go.Figure:
     return fig
 
 
-def monthly_chart(series: pd.Series, y_title: str, value_format: str) -> alt.Chart:
-    data = pd.DataFrame({
-        "label": pd.to_datetime(series.index).strftime("%b %Y"),
-        "value": series.to_numpy(),
-    })
+def monthly_summary_chart(monthly: pd.DataFrame) -> alt.Chart:
+    data = monthly.reset_index()
+    data.columns = ["month", "Incidents", "Avg Severity"]
+    data["label"] = pd.to_datetime(data["month"]).dt.strftime("%b %Y")
+    order = data["label"].tolist()
     show_quarters = "indexof(['Jan','Apr','Jul','Oct'], slice(datum.label, 0, 3)) >= 0 ? datum.label : ''"
+    x = alt.X("label:N", sort=order, title=None, axis=alt.Axis(labelExpr=show_quarters, labelAngle=-45, grid=False, labelOverlap=False))
 
-    return (
-        alt.Chart(data)
-        .mark_line(point=True)
-        .encode(
-            x=alt.X(
-                "label:N",
-                sort=None,
-                title=None,
-                axis=alt.Axis(labelExpr=show_quarters, labelAngle=-45, grid=False, labelOverlap=False),
-            ),
-            y=alt.Y("value:Q", title=y_title),
-            tooltip=[
-                alt.Tooltip("label:N", title="Month"),
-                alt.Tooltip("value:Q", title=y_title, format=value_format),
-            ],
-        )
-        .properties(height=260)
+    incidents = alt.Chart(data).mark_line(point=True, color="#2563eb").encode(
+        x=x,
+        y=alt.Y("Incidents:Q", title="Incidents", axis=alt.Axis(titleColor="#2563eb")),
+        tooltip=[alt.Tooltip("label:N", title="Month"), alt.Tooltip("Incidents:Q", format=",d")]
     )
 
-
-def group_chart(sev: pd.DataFrame, month: pd.Series) -> alt.Chart:
-    data = pd.DataFrame({"month": month, "group": sev["group_weight"].map(GROUP_LABELS)}).dropna()
-    counts = data.groupby(["month", "group"]).size().rename("incidents").reset_index()
-    counts["label"] = pd.to_datetime(counts["month"]).dt.strftime("%b %Y")
-    order = [pd.Period(m).strftime("%b %Y") for m in sorted(counts["month"].unique())]
-    show_quarters = "indexof(['Jan','Apr','Jul','Oct'], slice(datum.label, 0, 3)) >= 0 ? datum.label : ''"
-
-    return (
-        alt.Chart(counts)
-        .mark_bar()
-        .encode(
-            x=alt.X(
-                "label:N",
-                sort=order,
-                title=None,
-                axis=alt.Axis(labelExpr=show_quarters, labelAngle=-45, grid=False, labelOverlap=False),
-            ),
-            y=alt.Y("incidents:Q", stack=True, title="Incidents"),
-            color=alt.Color(
-                "group:N",
-                title="NIBRS Group",
-                scale=alt.Scale(domain=list(GROUP_LABELS.values()), range=GROUP_COLORS),
-                legend=alt.Legend(orient="top"),
-            ),
-            order=alt.Order("group:N", sort="ascending"),
-            tooltip=[
-                alt.Tooltip("label:N", title="Month"),
-                alt.Tooltip("group:N", title="Group"),
-                alt.Tooltip("incidents:Q", title="Incidents", format=",d"),
-            ],
-        )
-        .properties(height=260)
+    severity = alt.Chart(data).mark_line(point=True, color="#dc2626").encode(
+        x=x,
+        y=alt.Y("Avg Severity:Q", title="Avg Severity (0-10)", axis=alt.Axis(titleColor="#dc2626")),
+        tooltip=[alt.Tooltip("label:N", title="Month"), alt.Tooltip("Avg Severity:Q", format=".2f")]
     )
+
+    return alt.layer(incidents, severity).resolve_scale(y="independent").properties(height=350)
 
 
 def flag_chart(sev: pd.DataFrame, month: pd.Series) -> alt.Chart:
@@ -296,13 +257,8 @@ def render(view: pd.DataFrame) -> None:
     monthly = sev.groupby(month)["severity"].agg(["size", "mean"])
     monthly.columns = ["Incidents", "Avg Severity"]
 
-    left, right = st.columns(2)
-    with left:
-        st.subheader("Avg Severity by Month")
-        st.altair_chart(monthly_chart(monthly["Avg Severity"], "Avg Severity (0-10)", ".2f"), width="stretch")
-    with right:
-        st.subheader("Incidents by Month")
-        st.altair_chart(group_chart(sev, month), width="stretch")
+    st.subheader("Incidents and Avg Severity by Month")
+    st.altair_chart(monthly_summary_chart(monthly), width="stretch")
 
     left, right = st.columns(2)
     with left:
