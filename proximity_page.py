@@ -511,7 +511,7 @@ from severity import add_severity
 
 # (label, months back from the latest month; None = whole period)
 TREND_WINDOWS = [("Last 6 months", 6), ("Last 12 months", 12), ("Full period", None)]
-TREND_THRESHOLD_PCT = 1.0  # %/month; anything inside +/- this is Stable
+TREND_THRESHOLD_PCT = 0.5  # %/month; anything inside +/- this is Stable
 TREND_MIN_MONTHS = 3
 TREND_STYLES = {
     "Improving": ("#16a34a", "&#9650;"),
