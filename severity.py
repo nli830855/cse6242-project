@@ -56,7 +56,7 @@ REQUIRED_COLUMNS = [
     *(col for col, _ in FLAGS.values()),
 ]
 
-NORMALIZER = 20
+NORMALIZER = 10
 
 
 def _lookup(col: pd.Series, rule) -> np.ndarray:
