@@ -12,7 +12,7 @@ Incidents in EXCLUDED_CATEGORIES or before MIN_DATE are dropped before scoring.
 import numpy as np
 import pandas as pd
 
-BASE = 1
+BASE = 2
 MAX_SCORE = 10
 GROUP_WEIGHTS = {"A": 10, "B": 3, "C": 1}
 CRIME_AGAINST_ADDERS = {
