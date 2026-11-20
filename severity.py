@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 BASE = 2
-MAX_SCORE = 20
+MAX_SCORE = 50
 GROUP_WEIGHTS = {"A": 10, "B": 3, "C": 1}
 CRIME_AGAINST_ADDERS = {
     "PERSON": 10,
