@@ -209,7 +209,7 @@ def radar_legend(stops: np.ndarray) -> None:
 
 
 def radar_section(grid: np.ndarray, stops: np.ndarray, bounds: list) -> None:
-    st.markdown("##### Severity radar")
+    st.markdown("##### Severity Radar")
     st.pydeck_chart(build_radar_map(grid, stops, bounds), height=620)
     radar_legend(stops)
 
@@ -386,7 +386,7 @@ def render(view: pd.DataFrame) -> None:
 
     p1, p2 = st.columns([1, 3])
     play = p1.button("▶ Play")
-    speed = p2.select_slider("Seconds per month", [0.25, 0.5, 1.0, 2.0], value=0.5)
+    speed = p2.select_slider("Seconds per Month", [0.25, 0.5, 1.0, 2.0], value=0.5)
     pick = st.select_slider("Month", options=months, value=months[-1])
     frame = st.empty()
 
@@ -407,30 +407,30 @@ def render(view: pd.DataFrame) -> None:
     else:
         show(pick)
 
-    monthly = sev.groupby(month)["severity"].agg(["size", "mean"])
-    monthly.columns = ["Incidents", "Avg severity"]
+    monthly = sev.groupby(month)["Severity"].agg(["size", "mean"])
+    monthly.columns = ["Incidents", "Avg Severity"]
     left, right = st.columns(2)
     with left:
-        st.subheader("Avg severity by month")
-        st.altair_chart(monthly_chart(monthly["Avg severity"], "Avg severity (0-10)", ".2f"), use_container_width=True)
+        st.subheader("Avg Severity by Month")
+        st.altair_chart(monthly_chart(monthly["Avg Severity"], "Avg Severity (0-10)", ".2f"), use_container_width=True)
     with right:
-        st.subheader("Incidents by month")
+        st.subheader("Incidents by Month")
         st.altair_chart(group_chart(sev, month), use_container_width=True)
 
     left, right = st.columns(2)
     with left:
-        st.subheader("Flag rates by month")
+        st.subheader("Flag Rates by Month")
         st.altair_chart(flag_chart(sev, month), use_container_width=True)
     with right:
-        st.subheader("Incidents vs severity by division")
+        st.subheader("Incidents vs Severity by division")
         stats = division_stats(sev, divisions)
         graph_col, table_col = st.columns([2, 1])
         with graph_col:
             st.plotly_chart(build_division_radar(stats), width="stretch")
         with table_col:
-            summary = stats.rename(columns={"count": "Incidents", "avg": "Avg severity"})
+            summary = stats.rename(columns={"count": "Incidents", "avg": "Avg Severity"})
             summary.index.name = "Division"
-            styled = summary.style.format({"Incidents": "{:,.0f}", "Avg severity": "{:.2f}"}).set_properties(**{"text-align": "center"}).set_table_styles([
+            styled = summary.style.format({"Incidents": "{:,.0f}", "Avg Severity": "{:.2f}"}).set_properties(**{"text-align": "center"}).set_table_styles([
                 {"selector": "th", "props": [("text-align", "center")]},
                 {"selector": "td", "props": [("text-align", "center")]}
             ])
