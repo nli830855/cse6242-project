@@ -165,13 +165,13 @@ def monthly_summary_chart(monthly: pd.DataFrame) -> alt.Chart:
     show_quarters = "indexof(['Jan','Apr','Jul','Oct'], slice(datum.label, 0, 3)) >= 0 ? datum.label : ''"
     x = alt.X("label:N", sort=order, title=None, axis=alt.Axis(labelExpr=show_quarters, labelAngle=-45, grid=False, labelOverlap=False))
 
-    incidents = alt.Chart(data).mark_line(point=True, color="#2563eb").encode(
+    incidents = alt.Chart(data).mark_line(point={"filled": True, "fill": "#2563eb"}, color="#2563eb").encode(
         x=x,
         y=alt.Y("Incidents:Q", title="Incidents", axis=alt.Axis(titleColor="#2563eb")),
         tooltip=[alt.Tooltip("label:N", title="Month"), alt.Tooltip("Incidents:Q", format=",d")]
     )
 
-    severity = alt.Chart(data).mark_line(point=True, color="#dc2626").encode(
+    severity = alt.Chart(data).mark_line(point={"filled": True, "fill": "#dc2626"}, color="#dc2626").encode(
         x=x,
         y=alt.Y("Avg Severity:Q", title="Avg Severity (0-10)", axis=alt.Axis(titleColor="#dc2626")),
         tooltip=[alt.Tooltip("label:N", title="Month"), alt.Tooltip("Avg Severity:Q", format=".2f")]
