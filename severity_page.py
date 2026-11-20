@@ -20,6 +20,17 @@ DALLAS = dict(latitude=32.80, longitude=-96.78)
 RAMP = np.array([[255, 255, 178], [254, 217, 118], [254, 178, 76], [253, 141, 60], [240, 59, 32], [189, 0, 38]])
 MAX_HEIGHT_M = 3000  # tallest hexagon
 DIVISION_EXCLUDE = {"Unknown"}
+DIVISION_ORDER = [
+    "NORTH CENTRAL",
+    "NORTHEAST",
+    "CBD",
+    "SOUTHEAST",
+    "SOUTH CENTRAL",
+    "SOUTHWEST",
+    "CENTRAL",
+    "NORTHWEST",
+]
+
 
 # group_weight -> NIBRS group, built from severity.py so the two never drift apart
 GROUP_LABELS = {weight: group for group, weight in GROUP_WEIGHTS.items()}
@@ -223,24 +234,33 @@ def scale(s: pd.Series, lo: float, hi: float) -> pd.Series:
 
 
 def build_division_radar(stats: pd.DataFrame) -> go.Figure:
-    """Incidents scaled min to max, avg severity scaled 0 to max; hover shows actual values."""
-    theta = list(stats.index)
-    theta = theta + theta[:1]  # close the shape
+    theta = DIVISION_ORDER + DIVISION_ORDER[:1]
     fig = go.Figure()
+
     for col, name, fmt in [("count", "Incidents", ",.0f"), ("avg", "Avg severity", ".2f")]:
-        lo = 0 if col == "avg" else stats[col].min()
-        r = list(scale(stats[col], lo, stats[col].max()))
-        raw = list(stats[col])
+        raw = stats[col].fillna(0)
+        maximum = raw.max()
+        scaled = raw / maximum if maximum > 0 else raw
+
         fig.add_trace(go.Scatterpolar(
-            r=r + r[:1],
+            r=scaled.tolist() + [scaled.iloc[0]],
             theta=theta,
             name=name,
             fill="toself",
-            customdata=raw + raw[:1],
+            customdata=raw.tolist() + [raw.iloc[0]],
             hovertemplate=f"%{{theta}}<br>{name}: %{{customdata:{fmt}}}<extra></extra>",
         ))
+
     fig.update_layout(
-        polar=dict(radialaxis=dict(range=[0, 1], showticklabels=False)),
+        polar=dict(
+            angularaxis=dict(
+                categoryorder="array",
+                categoryarray=DIVISION_ORDER,
+                rotation=90,
+                direction="clockwise",
+            ),
+            radialaxis=dict(range=[0, 1], showticklabels=False),
+        ),
         height=400,
         margin=dict(t=30, b=30, l=60, r=60),
         legend=dict(orientation="h", y=-0.1),
@@ -332,7 +352,7 @@ def render(view: pd.DataFrame) -> None:
     sev = add_severity(view)
     flags = FLAG_NAMES
     month = sev["date"].dt.strftime("%Y-%m")
-    divisions = sorted(d for d in sev["division"].astype(str).unique() if d not in DIVISION_EXCLUDE)
+    divisions = DIVISION_ORDER
 
     c1, c2 = st.columns(2)
     c1.metric("Avg severity (0-10)", f"{sev['severity'].mean():.2f}")
