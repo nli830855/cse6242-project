@@ -44,8 +44,8 @@ FLAGS = {
 
 # points each flag adds to the score when set
 FLAG_WEIGHTS = {
-    "weapon_flag": 3,
-    "hate_crime_flag": 10,
+    "weapon_flag": 10,
+    "hate_crime_flag": 3,
     "gang_flag": 1,
     "drug_flag": 1,
 }
