@@ -430,4 +430,5 @@ def render(view: pd.DataFrame) -> None:
         with table_col:
             summary = stats.rename(columns={"count": "Incidents", "avg": "Avg severity"})
             summary.index.name = "Division"
-            st.dataframe(summary.style.format({"Incidents": "{:,.0f}", "Avg severity": "{:.2f}"}), hide_index=False, width="stretch", height=400)
+            styled = summary.style.format({"Incidents": "{:,.0f}", "Avg severity": "{:.2f}"}).set_properties(subset=["Incidents", "Avg severity"], **{"text-align": "center"}).set_table_styles([{"selector": "th.col_heading", "props": [("text-align", "center")]}])
+            st.dataframe(styled, hide_index=False, width="stretch", height=400)
