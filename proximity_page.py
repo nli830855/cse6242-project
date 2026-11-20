@@ -593,5 +593,5 @@ def render_severity_trend(results):
 
     st.caption(
         "Slope of a straight-line fit to monthly average severity, as a % of that window's average. "
-        f"Below -{TREND_THRESHOLD_PCT:.0f}% per month = improving, above +{TREND_THRESHOLD_PCT:.0f}% = worsening."
+        f"Below -{TREND_THRESHOLD_PCT:.00f}% per month = improving, above +{TREND_THRESHOLD_PCT:.00f}% = worsening."
     )
