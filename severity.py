@@ -14,7 +14,7 @@ import pandas as pd
 
 BASE = 5
 MAX_SCORE = 10
-GROUP_WEIGHTS = {"A": 10, "B": 4, "C": 1}
+GROUP_WEIGHTS = {"A": 10, "B": 3, "C": 1}
 CRIME_AGAINST_ADDERS = {
     "PERSON": 10,
     "SOCIETY": 4,
