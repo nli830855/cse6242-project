@@ -18,7 +18,7 @@ GROUP_WEIGHTS = {"A": 10, "B": 3, "C": 1}
 CRIME_AGAINST_ADDERS = {
     "PERSON": 10,
     "SOCIETY": 3,
-    "PROPERTY": 1,
+    "PROPERTY": 3,
     "PERSON, PROPERTY, OR SOCIETY": 1,
     "MISCELLANEOUS": 0,
 }
