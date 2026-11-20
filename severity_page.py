@@ -299,6 +299,32 @@ def group_chart(sev: pd.DataFrame, month: pd.Series) -> alt.Chart:
         .properties(height=260)
     )
 
+def flag_chart(sev: pd.DataFrame, month: pd.Series) -> alt.Chart:
+    """Monthly share of incidents with each flag set, one line per flag."""
+    rates = sev.groupby(month)[FLAG_NAMES].mean()
+    rates.columns = [FLAGS[f][0] for f in FLAG_NAMES]
+    rates.index.name = "month"
+    data = rates.reset_index().melt(id_vars="month", var_name="flag", value_name="pct")
+    data["label"] = pd.to_datetime(data["month"]).dt.strftime("%b %Y")
+    order = [pd.Period(m).strftime("%b %Y") for m in sorted(data["month"].unique())]
+    show_quarters = (
+        "indexof(['Jan','Apr','Jul','Oct'], slice(datum.label, 0, 3)) >= 0 ? datum.label : ''"
+    )
+    return (
+        alt.Chart(data)
+        .mark_line(point=True)
+        .encode(
+            x=alt.X("label:N", sort=order, title=None,
+                axis=alt.Axis(labelExpr=show_quarters, labelAngle=-45, grid=False,
+                    labelOverlap=False)),
+            y=alt.Y("pct:Q", title="% of incidents", axis=alt.Axis(format="%")),
+            color=alt.Color("flag:N", title=None, legend=alt.Legend(orient="top")),
+            tooltip=[alt.Tooltip("label:N", title="Month"),
+                     alt.Tooltip("flag:N", title="Flag"),
+                     alt.Tooltip("pct:Q", title="% of incidents", format=".2%")],
+        )
+        .properties(height=400)
+    )
 
 def render(view: pd.DataFrame) -> None:
     st.subheader("Crime Severity: Data Available Since Jan 2018")
@@ -372,19 +398,8 @@ def render(view: pd.DataFrame) -> None:
 
     left, right = st.columns(2)
     with left:
-        st.subheader("Flag rates")
-        rates = pd.DataFrame({
-            "flag": [FLAGS[f][0] for f in flags],
-            "pct": sev[flags].mean().to_numpy(),
-        })
-        base = alt.Chart(rates).encode(
-            y=alt.Y("flag:N", sort="-x", title=None),
-            x=alt.X("pct:Q", title="% of incidents",
-                    axis=alt.Axis(format="%", tickMinStep=0.01)),
-        )
-        bars = base.mark_bar()
-        labels = base.mark_text(align="left", dx=4).encode(text=alt.Text("pct:Q", format=".2%"))
-        st.altair_chart((bars + labels).properties(height=400), use_container_width=True)
+        st.subheader("Flag rates by month")
+        st.altair_chart(flag_chart(sev, month), use_container_width=True)
     with right:
         st.subheader("Incidents vs severity by division")
         st.plotly_chart(build_division_radar(division_stats(sev, divisions)), use_container_width=True)
