@@ -1,10 +1,10 @@
 """Per-incident severity score.
 
-    Severity = (5 + sum of flags + crime against adder) x group weight / normalizer
+    Severity = (BASE + weighted flags + crime against adder) x group weight / normalizer
 
-Group weight: A = 3, B = 2, C = 1, blank = 0.
-Flags: weapon, hate crime, gang related, drug related (0 or 1 each).
-Crime against: Person = 3, Society = 2, Property = 1, Person/Property/Society = 1,
+Group weight: A = 10, B = 3, C = 1, blank = 0.
+Flags: weapon, hate crime, gang related, drug related (0 or 1 each, times FLAG_WEIGHTS).
+Crime against: Person = 10, Society = 3, Property = 1, Person/Property/Society = 1,
 Miscellaneous = 0, blank = 0.
 Normalizer scales the highest possible score to 10.
 Incidents in EXCLUDED_CATEGORIES or before MIN_DATE are dropped before scoring.
@@ -42,6 +42,14 @@ FLAGS = {
     "drug_flag": ("drug_related", set()),
 }
 
+# points each flag adds to the score when set
+FLAG_WEIGHTS = {
+    "weapon_flag": 3,
+    "hate_crime_flag": 5,
+    "gang_flag": 2,
+    "drug_flag": 2,
+}
+
 FLAG_NAMES = list(FLAGS)
 REQUIRED_COLUMNS = [
     "nibrs_group", "nibrs_category", "crime_against", "date",
@@ -50,7 +58,7 @@ REQUIRED_COLUMNS = [
 
 # Highest possible raw score -> MAX_SCORE
 NORMALIZER = (
-    (BASE + len(FLAGS) + max(CRIME_AGAINST_ADDERS.values()))
+    (BASE + sum(FLAG_WEIGHTS.values()) + max(CRIME_AGAINST_ADDERS.values()))
     * max(GROUP_WEIGHTS.values())
     / MAX_SCORE
 )
@@ -98,7 +106,7 @@ def add_severity(df: pd.DataFrame) -> pd.DataFrame:
     df = df[df["date"] >= MIN_DATE]
 
     flags = {name: _flag(df[col], zeros) for name, (col, zeros) in FLAGS.items()}
-    flag_sum = np.sum(list(flags.values()), axis=0)
+    flag_sum = np.sum([flags[name] * FLAG_WEIGHTS[name] for name in FLAGS], axis=0)
     against = _lookup(df["crime_against"], _crime_against_adder)
     group = _lookup(df["nibrs_group"], _group_weight)
     severity = (BASE + flag_sum + against) * group / NORMALIZER
