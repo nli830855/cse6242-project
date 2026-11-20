@@ -223,12 +223,13 @@ def scale(s: pd.Series, lo: float, hi: float) -> pd.Series:
 
 
 def build_division_radar(stats: pd.DataFrame) -> go.Figure:
-    """Each metric scaled min to max across divisions; hover shows actual values."""
+    """Incidents scaled min to max, avg severity scaled 0 to max; hover shows actual values."""
     theta = list(stats.index)
     theta = theta + theta[:1]  # close the shape
     fig = go.Figure()
     for col, name, fmt in [("count", "Incidents", ",.0f"), ("avg", "Avg severity", ".2f")]:
-        r = list(scale(stats[col], stats[col].min(), stats[col].max()))
+        lo = 0 if col == "avg" else stats[col].min()
+        r = list(scale(stats[col], lo, stats[col].max()))
         raw = list(stats[col])
         fig.add_trace(go.Scatterpolar(
             r=r + r[:1],
