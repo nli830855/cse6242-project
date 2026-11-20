@@ -423,4 +423,11 @@ def render(view: pd.DataFrame) -> None:
         st.altair_chart(flag_chart(sev, month), use_container_width=True)
     with right:
         st.subheader("Incidents vs severity by division")
-        st.plotly_chart(build_division_radar(division_stats(sev, divisions)), use_container_width=True)
+        stats = division_stats(sev, divisions)
+        graph_col, table_col = st.columns([2, 1])
+        with graph_col:
+            st.plotly_chart(build_division_radar(stats), width="stretch")
+        with table_col:
+            summary = stats.rename(columns={"count": "Incidents", "avg": "Avg severity"})
+            summary.index.name = "Division"
+            st.dataframe(summary.style.format({"Incidents": "{:,.0f}", "Avg severity": "{:.2f}"}), hide_index=False, width="stretch", height=400)
