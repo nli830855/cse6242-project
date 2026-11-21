@@ -136,7 +136,7 @@ if view.empty:
     st.stop()
 
 # ---------------------------------------------------------------- severity page (Grant)
-page = st.radio("Page", ["Incident map", "Severity", "Proximity", "Change points"], horizontal=True, label_visibility="collapsed")
+page = st.radio("Page", ["Incident map", "Severity", "Proximity", "Change points", "Hotspots"], horizontal=True, label_visibility="collapsed")
 if page == "Severity":
     import severity_page
     severity_page.render(view)
@@ -150,6 +150,11 @@ if page == "Proximity":
 if page == "Change points":
     import changepoint_page
     changepoint_page.render(df)
+    st.stop()
+    # ---------------------------------------------------------------- clusters page
+if page == "Hotspots":
+    import clusters_page
+    clusters_page.render()
     st.stop()
 # ---------------------------------------------------------------- headline numbers
 n_days = max((view["date"].max() - view["date"].min()).days + 1, 1)

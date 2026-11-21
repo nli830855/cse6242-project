@@ -3,6 +3,11 @@ import matplotlib.pyplot as plt
 from sklearn.cluster import DBSCAN
 from pyproj import Transformer
 from shapely.geometry import MultiPoint
+import json
+from shapely.ops import transform
+
+to_ft = Transformer.from_crs("EPSG:4326", "EPSG:2276", always_xy=True)
+to_ll = Transformer.from_crs("EPSG:2276", "EPSG:4326", always_xy=True)
 
 def calculate_centroids(clusters, quarter):
     out = clusters.groupby("label2").agg(
@@ -88,8 +93,7 @@ def clean_split(df):
     df = df[["date", "year", "month", "lat", "lon"]].dropna()
 
     # Convert coordinates from lat/lon degrees to feet (EPSG:2276)
-    tf = Transformer.from_crs("EPSG:4326", "EPSG:2276", always_xy=True)
-    df["x"], df["y"] = tf.transform(df["lon"].to_numpy(), df["lat"].to_numpy())
+    df["x"], df["y"] = to_ft.transform(df["lon"].to_numpy(), df["lat"].to_numpy())
 
     # Split the data into quarters
     df["quarter"] = pd.to_datetime(df["date"]).dt.to_period("Q")
@@ -98,6 +102,10 @@ def clean_split(df):
     df = df[df["quarter"] > pd.Period("2014Q2", freq='Q')]
 
     return df
+
+def hull_to_json(hull):
+    ll = transform(to_ll.transform, hull)
+    return json.dumps([[round(x, 6), round(y, 6)] for x, y in ll.exterior.coords])
     
 df = pd.read_parquet("data/incidents.parquet")
 
@@ -107,5 +115,14 @@ counts = df["quarter"].value_counts().sort_index()
 n_ref = counts.median()
 
 cb = cluster_quarters(df, n_ref=n_ref)
+
+out = cb.dropna(subset=["hull"]).copy()
+out["polygon"] = out["hull"].map(hull_to_json)
+out["lon"], out["lat"] = to_ll.transform(out["cx"].to_numpy(), out["cy"].to_numpy())
+out["quarter"] = out["quarter"].astype(str)
+out = out.drop(columns=["hull"])
+
+print(out[["lat", "lon"]].describe().loc[["min", "max"]])
+out.to_parquet("data/cluster_summary.parquet", index=False)
 
 plot_clusters(cb)
