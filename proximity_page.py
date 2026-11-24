@@ -362,6 +362,8 @@ def render(df):
             format="%d:00",
         )
 
+        st.caption("Includes all minutes within each selected hour (e.g., 08:00–08:59).")
+
     if not isinstance(selected_dates, (tuple, list)):
         start_date = selected_dates
         end_date = selected_dates
