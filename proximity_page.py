@@ -14,7 +14,7 @@ import streamlit as st
 
 from proximity import search_nearby
 
-
+import requests
 # ------------------------------------------------------------------
 # DALLAS MAP SETTINGS
 # ------------------------------------------------------------------
@@ -70,6 +70,39 @@ def map_sample(data, limit):
         return data.sample(n=limit, random_state=42)
 
     return data
+
+
+#_-----------------------------------------------------------------
+# Geocoding Functions
+#  ----
+@st.cache_data(show_spinner=False)
+def geocode_address(address):
+    """Convert a street address into latitude and longitude."""
+
+    url = "https://nominatim.openstreetmap.org/search"
+
+    params = {
+        "q": address,
+        "format": "json",
+        "limit": 1,
+        "viewbox": f"{LON_MIN},{LAT_MAX},{LON_MAX},{LAT_MIN}",
+        "bounded": 1
+    }
+
+    response = requests.get(
+        url,
+        params=params,
+        headers={"User-Agent": "DallasCrimeAnalysis/1.0"},
+        timeout=10
+    )
+
+    response.raise_for_status()
+    results = response.json()
+
+    if not results:
+        return None
+
+    return float(results[0]["lat"]), float(results[0]["lon"])
 
 
 # ------------------------------------------------------------------
@@ -358,36 +391,42 @@ def render(df):
 
     st.subheader("2. Select Search Location")
 
-    col1, col2, col3 = st.columns(3)
+    col1, col2 = st.columns([2, 1])
 
     with col1:
-        search_lat = st.number_input(
-            "Latitude",
-            min_value=LAT_MIN,
-            max_value=LAT_MAX,
-            value=DALLAS["latitude"],
-            step=0.001,
-            format="%.5f",
+        address = st.text_input(
+            "Enter Dallas Address",
+            placeholder="e.g. 1500 Marilla St, Dallas, TX"
         )
 
     with col2:
-        search_lon = st.number_input(
-            "Longitude",
-            min_value=LON_MIN,
-            max_value=LON_MAX,
-            value=DALLAS["longitude"],
-            step=0.001,
-            format="%.5f",
-        )
-
-    with col3:
         radius = st.slider(
             "Search Radius (miles)",
             min_value=0.25,
             max_value=5.0,
             value=DEFAULT_RADIUS,
-            step=0.25,
+            step=0.25
         )
+
+    # Default search location
+    search_lat = DALLAS["latitude"]
+    search_lon = DALLAS["longitude"]
+
+    if address:
+        try:
+            location = geocode_address(address)
+
+            if location is None:
+                st.warning("Address not found. Please try another address.")
+            else:
+                search_lat, search_lon = location
+
+                st.success(
+                    f"Location found: {search_lat:.5f}, {search_lon:.5f}"
+                )
+
+        except requests.RequestException:
+            st.error("Unable to retrieve address. Please try again.")
 
     st.caption(
         f"Search center: {search_lat:.5f}, {search_lon:.5f} "
