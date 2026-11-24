@@ -353,13 +353,14 @@ def render(df):
             max_value=max_date,
         )
 
-    selected_hours = st.slider(
-        "Time of Day",
-        min_value=0,
-        max_value=23,
-        value=(0, 23),
-        format="%d:00",
-    )
+    with time_col:
+        selected_hours = st.slider(
+            "Time of Day",
+            min_value=0,
+            max_value=23,
+            value=(0, 23),
+            format="%d:00",
+        )
 
     if not isinstance(selected_dates, (tuple, list)):
         start_date = selected_dates
