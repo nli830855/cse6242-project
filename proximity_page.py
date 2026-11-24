@@ -50,10 +50,14 @@ def prepare_dallas_data(df):
 
     data = df.copy()
 
+    data["date"] = pd.to_datetime(data["date"], errors="coerce")
     data["lat"] = pd.to_numeric(data["lat"], errors="coerce")
     data["lon"] = pd.to_numeric(data["lon"], errors="coerce")
 
-    data = data.dropna(subset=["lat", "lon"])
+    # Keep incidents from January 1, 2024 onward
+    data = data[data["date"] >= "2024-01-01"]
+
+    data = data.dropna(subset=["lat", "lon", "date"])
 
     data = data[
         data["lat"].between(LAT_MIN, LAT_MAX)
@@ -74,7 +78,8 @@ def map_sample(data, limit):
 
 #_-----------------------------------------------------------------
 # Geocoding Functions
-#  ----
+#  ------------------------------------------------------------------
+
 @st.cache_data(show_spinner=False)
 def geocode_address(address):
     """Convert a street address into latitude and longitude."""
