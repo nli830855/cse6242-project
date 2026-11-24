@@ -357,8 +357,8 @@ def render(df):
         selected_hours = st.slider(
             "Time of Day",
             min_value=0,
-            max_value=23,
-            value=(0, 23),
+            max_value=24,
+            value=(0, 24),
             format="%d:00",
         )
 
