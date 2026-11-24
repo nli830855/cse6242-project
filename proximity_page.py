@@ -510,11 +510,28 @@ def render(df):
                 .value_counts()
                 .rename_axis("NIBRS Category")
                 .reset_index(name="Incidents")
+                .sort_values("Incidents", ascending=False)
             )
 
-            st.bar_chart(
-                crime_counts.set_index("NIBRS Category")
+            chart = (
+                alt.Chart(crime_counts)
+                .mark_bar()
+                .encode(
+                    x=alt.X(
+                        "Incidents:Q",
+                        title="Number of Incidents"
+                    ),
+                    y=alt.Y(
+                        "NIBRS Category:N",
+                        sort="-x",
+                        title="NIBRS Category"
+                    ),
+                    tooltip=["NIBRS Category", "Incidents"]
+                )
+                .properties(height=600)
             )
+
+            st.altair_chart(chart, use_container_width=True)
 
         # ----------------------------------------------------------
         # 10. CSV DOWNLOAD
