@@ -354,13 +354,17 @@ def render(df):
         )
 
     with time_col:
-        selected_hours = st.slider(
-            "Time of Day",
+        selected_minutes = st.slider(
+            "Time of Day (00:00–23:59)",
             min_value=0,
-            max_value=23,
-            value=(0, 23),
-            format="%d:00",
+            max_value=1439,
+            value=(0, 1439),
         )
+
+        start_time = f"{selected_minutes[0] // 60:02d}:{selected_minutes[0] % 60:02d}"
+        end_time = f"{selected_minutes[1] // 60:02d}:{selected_minutes[1] % 60:02d}"
+
+        st.caption(f"Selected: {start_time} – {end_time}")
 
     if not isinstance(selected_dates, (tuple, list)):
         start_date = selected_dates
