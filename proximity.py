@@ -46,7 +46,7 @@ def filter_by_date(df, start_date, end_date):
     return df[
         (df["date"] >= start_date)
         & (df["date"] < end_date + pd.Timedelta(days=1))
-    ].copy()
+    ]
 
 
 def filter_by_crime(
@@ -57,7 +57,7 @@ def filter_by_crime(
 ):
     """Filter incidents by selected crime classifications."""
 
-    results = df.copy()
+    results = df
 
     if crime_types:
         results = results[
@@ -83,55 +83,33 @@ def filter_by_radius(
     search_lon,
     radius
 ):
-    """Identify incidents within a specified radius in miles."""
+    """Incidents within `radius` miles, nearest first, with a distance_miles column.
 
-    results = df.copy()
+    A lat/lon bounding box is applied first so the exact haversine distance is only
+    computed for nearby rows (and only those rows are copied).
+    """
 
-    if results.empty:
-        results["distance_miles"] = pd.Series(dtype="float64")
-        return results
-
-    # Geographic bounding box to reduce distance calculations
     lat_delta = radius / 69.0
+    lon_delta = radius / (69.0 * max(abs(np.cos(np.radians(search_lat))), 0.01))
 
-    cos_lat = max(
-        abs(np.cos(np.radians(search_lat))),
-        0.01
+    box = (
+        df["lat"].between(search_lat - lat_delta, search_lat + lat_delta)
+        & df["lon"].between(search_lon - lon_delta, search_lon + lon_delta)
     )
+    results = df[box].copy()
 
-    lon_delta = radius / (69.0 * cos_lat)
-
-    results = results[
-        results["lat"].between(
-            search_lat - lat_delta,
-            search_lat + lat_delta
-        )
-        & results["lon"].between(
-            search_lon - lon_delta,
-            search_lon + lon_delta
-        )
-    ].copy()
-
-    if results.empty:
-        results["distance_miles"] = pd.Series(dtype="float64")
-        return results
-
-    # Calculate exact geographic distance
     results["distance_miles"] = haversine(
         search_lat,
         search_lon,
-        results["lat"].to_numpy(),
-        results["lon"].to_numpy()
+        results["lat"].to_numpy(dtype="float64"),
+        results["lon"].to_numpy(dtype="float64")
     )
 
-    # Keep incidents within selected radius
-    results = results[
-        results["distance_miles"] <= radius
-    ].copy()
-
-    return results.sort_values(
-        "distance_miles"
-    ).reset_index(drop=True)
+    return (
+        results[results["distance_miles"] <= radius]
+        .sort_values("distance_miles")
+        .reset_index(drop=True)
+    )
 
 
 def search_nearby(
@@ -164,32 +142,15 @@ def search_nearby(
     if start_hour > end_hour:
         raise ValueError("Start hour cannot exceed end hour.")
 
-    # Filter by date
-    results = filter_by_date(
-        df,
-        start_date,
-        end_date
-    )
-
-    # Filter by hour
-    results = results[
-        results["hour"].between(start_hour, end_hour)
-    ].copy()
-
-    # Filter by crime classification
+    # Radius first: it cuts the frame to a few thousand rows before anything is copied
+    results = filter_by_radius(df, search_lat, search_lon, radius)
+    results = filter_by_date(results, start_date, end_date)
+    results = results[results["hour"].between(start_hour, end_hour)]
     results = filter_by_crime(
         results,
         crime_types=crime_types,
         nibrs_categories=nibrs_categories,
         crime_against=crime_against
-    )
-
-    # Filter by geographic radius
-    results = filter_by_radius(
-        results,
-        search_lat,
-        search_lon,
-        radius
     )
 
     return results

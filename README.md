@@ -1,8 +1,18 @@
 # Dallas Crime Map
 
-An interactive Streamlit dashboard of Dallas Police Department incidents.
-You can filter incidents by division, crime type, location type, time and more,
-and view them as points on a map or summarized by area.
+An interactive, single-page Streamlit dashboard of Dallas Police Department incidents.
+One map shows every analysis as a layer: a base layer (Incident density hexbin - the
+default - or Individual incidents) plus one metric overlay at a time (Severity, Change
+points, Hotspots or Proximity). The chosen overlay's settings appear right above the map
+(e.g. change point sensitivity, or "Play over time" for hotspots), and its details panel
+appears below. The area banner at the top (area level / focus area) drives every map,
+metric and chart; the sidebar holds the data window (default: 2022 onward) and filters.
+"Default settings" resets everything.
+
+Code layout: `app.py` -> `data.py` (loading, filters, sidebar) -> `dashboard.py` (map,
+layers, panels) -> `*_panel.py` (details per layer), sharing `analytics.py` (cached
+computations) and `maps.py` / `charts.py` / `ui.py` (visuals). Core methods: `severity.py`,
+`changepoint.py`, `proximity.py`, `cluster.py`.
 
 ## Setup
 

@@ -8,6 +8,8 @@
     3. PELT (ruptures), with a mean-shift cost, finds the points where
        the seasonally-adjusted series' average level actually shifts,
        penalizing extra change points so it doesn't just split on noise.
+       The series is first divided by a robust noise estimate, so the
+       penalty is in units of noise variance (comparable across areas).
     4. Each change point is labeled "increase" or "decrease" by
        comparing the segment average before it to the one after.
 
@@ -40,17 +42,34 @@ class ChangepointResult:
     changepoints: pd.DataFrame  # columns: month, direction, before_avg, after_avg, delta
 
 
-def monthly_severity(sev: pd.DataFrame, area_col: str, area: str) -> pd.Series:
+def monthly_mean(rows: pd.DataFrame, start, end, col: str = "severity") -> pd.Series:
+    """Mean of `col` per calendar month between start and end, zero-filled where no incidents occurred.
+
+    Months before COVERAGE_START are dropped (severity isn't meaningful there).
+    """
+    first = max(pd.Timestamp(start), COVERAGE_START).to_period("M")
+    last = pd.Timestamp(end).to_period("M")
+    monthly = rows.groupby(rows["date"].dt.to_period("M"))[col].mean()
+    monthly = monthly.reindex(pd.period_range(first, last, freq="M"), fill_value=0.0).fillna(0.0)
+    monthly.index = monthly.index.to_timestamp()
+    monthly.name = col
+    return monthly
+
+
+def monthly_severity(sev: pd.DataFrame, area_col: str, area: str, start=None, end=None) -> pd.Series:
     """Mean severity per calendar month for one area, zero-filled where no incidents occurred."""
     rows = sev[sev[area_col].astype(str) == str(area)]
-    rows = rows[rows["date"] >= COVERAGE_START]
-    monthly = rows.groupby(rows["date"].dt.to_period("M"))["severity"].mean()
+    return monthly_mean(rows, start if start is not None else COVERAGE_START,
+                        end if end is not None else sev["date"].max())
 
-    full_range = pd.period_range(COVERAGE_START.to_period("M"), sev["date"].max().to_period("M"), freq="M")
-    monthly = monthly.reindex(full_range, fill_value=0.0)
-    monthly.index = monthly.index.to_timestamp()
-    monthly.name = "severity"
-    return monthly
+
+def noise_scale(values: np.ndarray) -> float:
+    """Robust std of the month-to-month noise: MAD of first differences / (0.6745 * sqrt 2)."""
+    diffs = np.diff(values)
+    sigma = np.median(np.abs(diffs - np.median(diffs))) / 0.6745 / np.sqrt(2)
+    if not np.isfinite(sigma) or sigma <= 1e-9:
+        sigma = np.std(values)
+    return float(sigma) if sigma > 1e-9 else 1.0
 
 
 def detect_changepoints(monthly: pd.Series, penalty: float, min_size: int) -> ChangepointResult:
@@ -68,7 +87,12 @@ def detect_changepoints(monthly: pd.Series, penalty: float, min_size: int) -> Ch
     stl = STL(monthly, period=SEASONAL_PERIOD, robust=True).fit()
     adjusted = stl.trend + stl.resid  # seasonally adjusted = observed minus the seasonal component
 
-    algo = Pelt(model="l2", min_size=min_size, jump=1).fit(adjusted.to_numpy().reshape(-1, 1))
+    # PELT's l2 cost is in squared units of the series, so a raw penalty means very different things for a
+    # citywide series (std ~0.1) and a single beat (std ~0.4). Standardize by a robust noise estimate first
+    # (MAD of month-to-month differences, which a level shift barely moves) so beta is in units of noise
+    # variance and the same slider value behaves comparably for every area.
+    z = adjusted.to_numpy() / noise_scale(adjusted.to_numpy())
+    algo = Pelt(model="l2", min_size=min_size, jump=1).fit(z.reshape(-1, 1))
     # ruptures' breakpoints mark the END of each segment (exclusive), last one == len(series)
     breakpoints = [b for b in algo.predict(pen=penalty) if b < len(adjusted)]
 

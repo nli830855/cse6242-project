@@ -10,3 +10,5 @@ plotly
 statsmodels>=0.14
 ruptures>=1.1
 shapely==2.2.0
+requests
+scipy
