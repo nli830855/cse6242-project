@@ -7,7 +7,8 @@ Dallas Crime Map is an interactive, single-page Streamlit dashboard for explorin
 about 1.5 million Dallas Police Department incidents (June 2014 - Oct 2026, from
 the City of Dallas Open Data "Police Incidents" dataset). A cleaned copy of the
 data (data/incidents.parquet) ships with the package, so nothing has to be
-downloaded to run it.
+downloaded to run it. A hosted copy of the dashboard is live at
+https://cse6242-project-main.streamlit.app
 
 One map shows every analysis as a layer: a base layer (incident density hexbin,
 or individual incidents) plus one metric overlay at a time:
@@ -40,7 +41,10 @@ Requires Python 3.10 or newer and git.
 
 EXECUTION
 ---------
-From the project folder, with the environment activated:
+No install needed: open the hosted dashboard at
+https://cse6242-project-main.streamlit.app
+
+To run it locally instead, from the project folder with the environment activated:
 
   streamlit run app.py
 
