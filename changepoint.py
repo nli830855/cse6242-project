@@ -24,16 +24,15 @@ import pandas as pd
 from ruptures import Pelt
 from statsmodels.tsa.seasonal import STL
 
+from severity import MIN_DATE as COVERAGE_START
+
 SEASONAL_PERIOD = 12  # months per year
 MIN_MONTHS = 2 * SEASONAL_PERIOD  # STL needs at least two full cycles
-# The README's "complete from June 2014" refers to geocoding/date coverage, not
-# NIBRS classification: nibrs_group is blank for ~99.9% of records before 2017-01
-# (Dallas PD apparently didn't start recording it until then) and ~0% blank from
-# 2017-01 onward. A blank nibrs_group scores severity 0 in severity.py, so any
-# month before 2017 reads as "almost no severity" regardless of actual incident
-# volume - that's a data artifact, not a real trend. Clip to where severity is
-# actually meaningful.
-COVERAGE_START = pd.Timestamp("2017-01-01")
+# Severity itself is undefined before severity.MIN_DATE (add_severity() drops those rows
+# entirely), so a changepoint series can't start any earlier either - reindexing/zero-filling
+# from an earlier COVERAGE_START would read as a fake, massive "increase" the moment real
+# data begins, not a real trend. Import the cutoff from severity.py directly rather than
+# keeping a second copy here, so the two can't drift out of sync again.
 
 
 @dataclass
